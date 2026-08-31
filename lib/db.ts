@@ -21,6 +21,11 @@ export interface PrototypeEvent {
   completed?: boolean;
   linkedFrom?: string | null;
   _bid?: boolean;
+  // Tent pole events (type === 'tentpole'): a multi-day retail moment.
+  // `date` is the start date; endDate closes the range; cutoffDate is the Amazon cut-off.
+  isTentPole?: boolean;
+  endDate?: string | null;
+  cutoffDate?: string | null;
 }
 
 export interface ManualInbound {
@@ -92,10 +97,22 @@ interface EventRow {
   linked_from: string | null;
   is_bid: boolean | null;
   sort_order: number | null;
+  // Added by supabase/02_tent_poles.sql. Optional here so rows written before the
+  // migration runs simply omit them (see eventToRow).
+  is_tent_pole?: boolean | null;
+  end_date?: string | null;
+  cutoff_date?: string | null;
+}
+
+export const TENT_POLE_TYPE = 'tentpole';
+
+/** True for events that are tent poles, whichever way they were loaded. */
+export function isTentPoleEvent(e: { type?: string; isTentPole?: boolean }): boolean {
+  return e.type === TENT_POLE_TYPE || !!e.isTentPole;
 }
 
 function eventToRow(e: PrototypeEvent, idx: number): EventRow {
-  return {
+  const row: EventRow = {
     id: e.id,
     type: e.type,
     date: e.date,
@@ -116,6 +133,15 @@ function eventToRow(e: PrototypeEvent, idx: number): EventRow {
     is_bid: !!e._bid,
     sort_order: idx,
   };
+  // Only send the tent-pole columns when this event actually has something to say about
+  // them. Ordinary events keep writing the pre-migration column set, so a deploy that
+  // lands before 02_tent_poles.sql is run doesn't break every event save.
+  if (isTentPoleEvent(e) || e.isTentPole !== undefined) {
+    row.is_tent_pole = isTentPoleEvent(e);
+    row.end_date = e.endDate ?? null;
+    row.cutoff_date = e.cutoffDate ?? null;
+  }
+  return row;
 }
 
 function eventFromRow(r: EventRow): PrototypeEvent {
@@ -139,6 +165,9 @@ function eventFromRow(r: EventRow): PrototypeEvent {
   if (r.completed) ev.completed = true;
   if (r.linked_from != null) ev.linkedFrom = r.linked_from;
   if (r.is_bid) ev._bid = true;
+  if (r.is_tent_pole || r.type === TENT_POLE_TYPE) ev.isTentPole = true;
+  if (r.end_date != null) ev.endDate = r.end_date;
+  if (r.cutoff_date != null) ev.cutoffDate = r.cutoff_date;
   return ev;
 }
 
