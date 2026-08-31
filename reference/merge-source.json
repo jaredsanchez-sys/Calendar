@@ -1,0 +1,331 @@
+{
+  "version": 2,
+  "exportedAt": "2026-06-17T20:30:06.338Z",
+  "events": [
+    {
+      "id": 1781728194542,
+      "type": "ob_tent",
+      "date": "2026-06-19",
+      "ship": "Submit Bid Package",
+      "_bid": true
+    }
+  ],
+  "manualInbound": [],
+  "posted": {
+    "1": [
+      {
+        "id": "p1781213193835",
+        "ship": "Hawkeye",
+        "arc": "SCK4",
+        "hrs": 2.4
+      },
+      {
+        "id": "p1781213201675",
+        "ship": "Hawkeye",
+        "arc": "SWF2",
+        "hrs": 2.55
+      },
+      {
+        "id": "p1781278635969",
+        "ship": "Torch",
+        "arc": "ORF2",
+        "hrs": 3.04
+      },
+      {
+        "id": "p1781278645830",
+        "ship": "Torch",
+        "arc": "FTW1",
+        "hrs": 2.01
+      },
+      {
+        "id": "p1781278654989",
+        "ship": "Torch",
+        "arc": "IND9",
+        "hrs": 2.31
+      },
+      {
+        "id": "p1781278666494",
+        "ship": "Torch",
+        "arc": "MCC1",
+        "hrs": 2.51
+      },
+      {
+        "id": "p1781278683064",
+        "ship": "Torch",
+        "arc": "MDW2",
+        "hrs": 1.91
+      },
+      {
+        "id": "p1781727438800",
+        "ship": "Magneto",
+        "arc": "IND9",
+        "hrs": 2.47
+      },
+      {
+        "id": "p1781727446809",
+        "ship": "Magneto",
+        "arc": "LAX9",
+        "hrs": 2.8
+      },
+      {
+        "id": "p1781727678364",
+        "ship": "Magneto",
+        "arc": "SBD1",
+        "hrs": 2.8
+      },
+      {
+        "id": "p1781727688114",
+        "ship": "Magneto",
+        "arc": "ABE8",
+        "hrs": 2.93
+      },
+      {
+        "id": "p1781727696124",
+        "ship": "Magneto",
+        "arc": "VGT2",
+        "hrs": 3.41
+      }
+    ],
+    "2": [
+      {
+        "id": "p1781213246885",
+        "ship": "Hawkeye",
+        "arc": "SCK4",
+        "hrs": 2.69
+      },
+      {
+        "id": "p1781213257768",
+        "ship": "Hawkeye",
+        "arc": "SWF2",
+        "hrs": 5.8
+      },
+      {
+        "id": "p1781213267316",
+        "ship": "Hawkeye",
+        "arc": "HLI2",
+        "hrs": 0.45
+      },
+      {
+        "id": "p1781278705360",
+        "ship": "Torch",
+        "arc": "ORF2",
+        "hrs": 1.3
+      },
+      {
+        "id": "p1781278712958",
+        "ship": "Torch",
+        "arc": "FTW1",
+        "hrs": 0.95
+      },
+      {
+        "id": "p1781278723137",
+        "ship": "Torch",
+        "arc": "IND9",
+        "hrs": 1.01
+      },
+      {
+        "id": "p1781278732811",
+        "ship": "Torch",
+        "arc": "MCC1",
+        "hrs": 0.89
+      },
+      {
+        "id": "p1781278741866",
+        "ship": "Torch",
+        "arc": "MDW2",
+        "hrs": 0.8
+      },
+      {
+        "id": "p1781727712219",
+        "ship": "Magneto",
+        "arc": "IND9",
+        "hrs": 3.95
+      },
+      {
+        "id": "p1781727721753",
+        "ship": "Magneto",
+        "arc": "LAX9",
+        "hrs": 4.19
+      },
+      {
+        "id": "p1781727735891",
+        "ship": "Magneto",
+        "arc": "SBD1",
+        "hrs": 4.6
+      },
+      {
+        "id": "p1781727758451",
+        "ship": "Magneto",
+        "arc": "ABQ2",
+        "hrs": 0.29
+      },
+      {
+        "id": "p1781727771344",
+        "ship": "Magneto",
+        "arc": "ABE8",
+        "hrs": 5.4
+      },
+      {
+        "id": "p1781727782700",
+        "ship": "Magneto",
+        "arc": "VGT2",
+        "hrs": 4.89
+      }
+    ],
+    "3": [
+      {
+        "id": "p1781213867238",
+        "ship": "Hawkeye",
+        "arc": "SCK4",
+        "hrs": 0.28
+      },
+      {
+        "id": "p1781213877154",
+        "ship": "Hawkeye",
+        "arc": "SWF2",
+        "hrs": 0.78
+      },
+      {
+        "id": "p1781213887697",
+        "ship": "Hawkeye",
+        "arc": "HLI2",
+        "hrs": 0.27
+      },
+      {
+        "id": "p1781278755304",
+        "ship": "Torch",
+        "arc": "ORF2",
+        "hrs": 0.6
+      },
+      {
+        "id": "p1781278763767",
+        "ship": "Torch",
+        "arc": "FTW1",
+        "hrs": 0.21
+      },
+      {
+        "id": "p1781278774063",
+        "ship": "Torch",
+        "arc": "IND9",
+        "hrs": 0.3
+      },
+      {
+        "id": "p1781278783445",
+        "ship": "Torch",
+        "arc": "MCC1",
+        "hrs": 0.29
+      },
+      {
+        "id": "p1781278795310",
+        "ship": "Torch",
+        "arc": "MDW2",
+        "hrs": 0.22
+      },
+      {
+        "id": "p1781727826080",
+        "ship": "Magneto",
+        "arc": "IND9",
+        "hrs": 0.86
+      },
+      {
+        "id": "p1781727838619",
+        "ship": "Quicksilver",
+        "arc": "IND9",
+        "hrs": 1.1
+      },
+      {
+        "id": "p1781727851978",
+        "ship": "Quicksilver",
+        "arc": "AVP1",
+        "hrs": 1.79
+      },
+      {
+        "id": "p1781727868822",
+        "ship": "Magneto",
+        "arc": "ABE8",
+        "hrs": 1.27
+      },
+      {
+        "id": "p1781727883359",
+        "ship": "Quicksilver",
+        "arc": "SMF3",
+        "hrs": 1.23
+      },
+      {
+        "id": "p1781727897738",
+        "ship": "Magneto",
+        "arc": "LAX9",
+        "hrs": 1.09
+      },
+      {
+        "id": "p1781727906991",
+        "ship": "Magneto",
+        "arc": "SBD1",
+        "hrs": 1.2
+      },
+      {
+        "id": "p1781727919000",
+        "ship": "Magneto",
+        "arc": "ABQ2",
+        "hrs": 0.01
+      },
+      {
+        "id": "p1781727929733",
+        "ship": "Quicksilver",
+        "arc": "IAH3",
+        "hrs": 1.23
+      },
+      {
+        "id": "p1781727942691",
+        "ship": "Magneto",
+        "arc": "VGT2",
+        "hrs": 1.69
+      },
+      {
+        "id": "p1781727954905",
+        "ship": "Quicksilver",
+        "arc": "VGT2",
+        "hrs": 1.36
+      },
+      {
+        "id": "p1781727965829",
+        "ship": "Quicksilver",
+        "arc": "PSC2",
+        "hrs": 0.36
+      },
+      {
+        "id": "p1781727978803",
+        "ship": "Scarlet Witch",
+        "arc": "GEU2",
+        "hrs": 2
+      }
+    ]
+  },
+  "completed": [],
+  "arcPallets": {
+    "Hawkeye|SCK4": 6.63,
+    "Hawkeye|SWF2": 6.23,
+    "Torch|ORF2": 10.61,
+    "Torch|FTW1": 3.66,
+    "Torch|IND9": 4.78,
+    "Torch|MCC1": 5.01,
+    "Torch|MDW2": 3.24,
+    "Magneto|IND9": 6.31,
+    "Magneto|LAX9": 7.62,
+    "Magneto|SBD1": 8.29,
+    "Magneto|ABE8": 9.93,
+    "Magneto|VGT2": 10.62,
+    "Hawkeye|HLI2": 0.27,
+    "Magneto|ABQ2": 1,
+    "Quicksilver|AVP1": 10.81,
+    "Quicksilver|IND9": 6.31,
+    "Quicksilver|SMF3": 6.75,
+    "Quicksilver|IAH3": 5.95,
+    "Quicksilver|VGT2": 6.12,
+    "Quicksilver|PSC2": 0.58
+  },
+  "queueCount": 28,
+  "queueUpdated": "2026-06-09T14:47:22+00:00",
+  "dockPallets": 0,
+  "dockUpdated": "2026-06-03T08:45:19+00:00"
+}

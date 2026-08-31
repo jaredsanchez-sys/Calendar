@@ -1,0 +1,1569 @@
+// @ts-nocheck
+import * as db from './db';
+import type { PrototypeState } from './db';
+
+let _initialized = false;
+
+export function initApp(): void {
+  if (_initialized) return;
+  _initialized = true;
+
+  let dataUpdatedAt: string = new Date(0).toISOString();
+
+// ===== Verified scheduling engine (inlined from tested schedule.js) =====
+const M=(h,m=0)=>h*60+m;
+const SCHEDULE={
+  1:{start:M(7),end:M(16),breaks:[[M(8,20),10],[M(10,20),10],[M(11,30),30],[M(13,50),10]]},
+  2:{start:M(7),end:M(16),breaks:[[M(8,20),10],[M(10,20),10],[M(11,30),30],[M(13,50),10]]},
+  3:{start:M(7),end:M(16),breaks:[[M(8,20),10],[M(10,20),10],[M(11,30),30],[M(13,50),10]]},
+  4:{start:M(7),end:M(16),breaks:[[M(8,20),10],[M(10,20),10],[M(11,30),30],[M(13,50),10]]},
+  5:{start:M(7),end:M(13,30),breaks:[[M(9,50),10],[M(11,30),30]]},
+};
+function advanceWithinDay(cfg,fromMin,workMin){
+  if(!cfg)return{finishedMin:null,remainingWork:workMin};
+  let clock=Math.max(fromMin,cfg.start),work=workMin;
+  const breaks=cfg.breaks.map(([s,d])=>({bStart:s,bEnd:s+d})).sort((a,b)=>a.bStart-b.bStart);
+  while(work>0){
+    if(clock>=cfg.end)return{finishedMin:null,remainingWork:work};
+    const inB=breaks.find(b=>clock>=b.bStart&&clock<b.bEnd);
+    if(inB){clock=inB.bEnd;continue;}
+    const nb=breaks.find(b=>b.bStart>clock);
+    const segEnd=nb?Math.min(nb.bStart,cfg.end):cfg.end;
+    const cap=segEnd-clock;
+    if(work<=cap)return{finishedMin:clock+work,remainingWork:0};
+    work-=cap;clock=segEnd;
+  }
+  return{finishedMin:clock,remainingWork:0};
+}
+function fmtClock(min){const h=Math.floor(min/60),m=Math.round(min%60);const ap=h>=12?'PM':'AM';const h12=h%12===0?12:h%12;return h12+':'+String(m).padStart(2,'0')+' '+ap;}
+function calcFinish(now,hoursNeeded,maxDays=60){
+  let work=Math.round(hoursNeeded*60);
+  if(work<=0)return{finish:new Date(now),label:'Complete',daysOut:0};
+  const cur=new Date(now);let startMin=cur.getHours()*60+cur.getMinutes();
+  for(let d=0;d<maxDays;d++){
+    const cfg=SCHEDULE[cur.getDay()];
+    if(cfg){
+      const from=d===0?startMin:cfg.start;
+      const{finishedMin,remainingWork}=advanceWithinDay(cfg,from,work);
+      if(finishedMin!==null){
+        const f=new Date(cur);f.setHours(0,0,0,0);f.setMinutes(finishedMin);
+        return{finish:f,label:fmtClock(finishedMin),daysOut:d};
+      }
+      work=remainingWork;
+    }
+    cur.setDate(cur.getDate()+1);cur.setHours(0,0,0,0);startMin=0;
+  }
+  return{finish:null,label:'beyond horizon',daysOut:maxDays};
+}
+
+// ===== Seed data (real numbers from screenshots) =====
+const today=new Date();
+const iso=d=>d.toISOString().slice(0,10);
+const addDays=(base,n)=>{const d=new Date(base);d.setDate(d.getDate()+n);return iso(d);};
+
+let events=[
+  {id:1,type:'inbound',ship:'Cyclops',po:'EA 757',l1:4.38,l2:15.9,l3:3.26,pallets:null,weight:null,date:addDays(today,1)},
+  {id:2,type:'inbound',ship:'Moon Knight',po:'KLN 760 + Tuffy\'s 761',l1:10.28,l2:9.24,l3:6.58,date:addDays(today,2)},
+  {id:3,type:'inbound',ship:'Namor',po:'KLN 759',l1:13.13,l2:7.13,l3:8.5,date:addDays(today,2)},
+  {id:4,type:'ib_tent',ship:'Mantis',po:'EA 763',l1:11.06,l2:11.77,l3:3.44,date:addDays(today,4)},
+  {id:5,type:'ib_tent',ship:'Mantis',po:'ILLY 770 PT.1',l1:0,l2:0,l3:15.63,date:addDays(today,4)},
+  {id:6,type:'ib_tent',ship:'Mantis',po:'ILLY 770 PT.2',l1:0,l2:0,l3:4.06,date:addDays(today,4)},
+  {id:7,type:'ob_tent',ship:'Truck A',bol:'BOL-1029',pallets:14,weight:18400,notes:'SCK4, FTW1, AVP1',date:addDays(today,1)},
+  {id:8,type:'ob_sched',ship:'Truck B',bol:'BOL-1030',pallets:22,weight:26100,notes:'MDW2, RDU2',date:addDays(today,3)},
+];
+// manual inbound (no calendar placement / no PO)
+let manualInbound=[
+  {id:101,ship:'Knuckles',po:'RTS',l1:1.02,l2:1.89,l3:0.03,pallets:6,weight:3200},
+  {id:102,ship:'Knuckles',po:'EA 758',l1:4.81,l2:15.03,l3:2.01,pallets:18,weight:12400},
+];
+// posted per-line tracker (Line1=L1, Line2=L2, Line3=L3)
+let posted={
+  1:[{id:'p1',ship:'Storm',arc:'AVP1',hrs:0.38,pallets:10.22},{id:'p2',ship:'Storm',arc:'FTW1',hrs:4.77,pallets:8.54},{id:'p3',ship:'She-Ra',arc:'SCK4',hrs:2.34,pallets:3.77},{id:'p4',ship:'She-Ra',arc:'FTW1',hrs:1.77,pallets:2.67},{id:'p5',ship:'She-Ra',arc:'AVP1',hrs:3.08,pallets:5.48},{id:'p6',ship:'She-Ra',arc:'MDW2',hrs:2.5,pallets:3.74},{id:'p7',ship:'She-Ra',arc:'RDU2',hrs:1.93,pallets:2.91}],
+  2:[{id:'p8',ship:'She-Ra',arc:'SCK4',hrs:0.35,pallets:3.77},{id:'p9',ship:'She-Ra',arc:'FTW1',hrs:2.78,pallets:2.67},{id:'p10',ship:'She-Ra',arc:'AVP1',hrs:3.08,pallets:5.48},{id:'p11',ship:'She-Ra',arc:'MDW2',hrs:3.32,pallets:3.74},{id:'p12',ship:'She-Ra',arc:'RDU2',hrs:2.93,pallets:2.91},{id:'p13',ship:'She-Ra',arc:'GEU3',hrs:0.98,pallets:0.46}],
+  3:[{id:'p14',ship:'Thanos',arc:'FTW1',hrs:1.57,pallets:4.95},{id:'p15',ship:'Thanos',arc:'FWA4',hrs:2.58,pallets:4.86},{id:'p16',ship:'She-Ra',arc:'SCK4',hrs:1.59,pallets:3.77},{id:'p17',ship:'She-Ra',arc:'FTW1',hrs:1.16,pallets:2.67},{id:'p18',ship:'She-Ra',arc:'AVP1',hrs:2.29,pallets:5.48},{id:'p19',ship:'She-Ra',arc:'MDW2',hrs:1.48,pallets:3.74},{id:'p20',ship:'She-Ra',arc:'RDU2',hrs:1.28,pallets:2.91},{id:'p21',ship:'She-Ra',arc:'GEU3',hrs:0.41,pallets:0.46},{id:'p22',ship:'Winston',arc:'SCK8',hrs:0.63,pallets:0.63},{id:'p23',ship:'Winston',arc:'TCY1',hrs:0.31,pallets:0.31}],
+};
+let dockPallets=6.86, dockUpdated=null, queueCount=14, queueUpdated=null;
+// Pallets belong to the whole ARC (shipment+arc), not a single line. Keyed map avoids double-counting.
+const arcKey=(ship,arc)=>`${(ship||'').trim()}|${(arc||'').trim()}`;
+const TRUCK_PALLET_TARGET=28;  // pallets — comfortable max per truck
+const TRUCK_PALLET_MAX=30;     // pallets — hard ceiling; over this is too many
+// Within-day event sort priority (lower = higher on the tile / list).
+const evRankFor=e=>{
+  if(e.type==='shipment')return 0;
+  if(e._bid)return 1;
+  return {inbound:2,ob_sched:3,ib_tent:4,ob_tent:5}[e.type]??6;
+};
+// Category icons — meaning carried by shape, not just color (color-blind friendly).
+// ▼ inbound (arriving) · ▲ outbound (leaving) · ◆ shipment (in-house) · ● bid reminder
+const TYPE_ICON={inbound:'▼',ib_tent:'▽',ob_sched:'▲',ob_tent:'△',shipment:'◆'};
+const iconFor=e=>e._bid?'●':(TYPE_ICON[e.type]||'');
+let arcPallets={};
+// seed: collect pallet value from each unique ARC once (the seed rows still carry .pallets; migrate then strip)
+[1,2,3].forEach(line=>posted[line].forEach(r=>{
+  const k=arcKey(r.ship,r.arc);
+  if(arcPallets[k]==null && r.pallets!=null) arcPallets[k]=r.pallets;
+  delete r.pallets; // pallets no longer live on the row
+}));
+const getArcPallets=(ship,arc)=>arcPallets[arcKey(ship,arc)]||0;
+let completed=[];
+let role='admin', calRef=new Date(today.getFullYear(),today.getMonth(),1), editingEvId=null;
+let promoteManualId=null;
+let linkedPlanId=null;
+let editingTruckArcs=[];  // ARC keys selected onto the truck while editing an outbound event
+let dragActive=false, dragLine=null, dragId=null;
+let nowOverride=null; // for live clock; null=real time
+
+const $=s=>document.querySelector(s);
+const $$=s=>document.querySelectorAll(s);
+const fmtNum=n=>n==null?'':(Math.round(n*100)/100).toString();
+
+// ===== Clock =====
+function getNow(){return nowOverride||new Date();}
+function isTypingPosted(){
+  const a=document.activeElement;
+  if(a&&(a.dataset.addShip!==undefined||a.dataset.addArc!==undefined||a.dataset.addHrs!==undefined||a.dataset.addPal!==undefined||a.dataset.hrs!==undefined||a.dataset.pal!==undefined))return true;
+  if(a&&(a.id==='queueIn'||a.dataset.arcpal!==undefined))return true;
+  return [...$$('[data-add-ship],[data-add-arc],[data-add-hrs],[data-add-pal]')].some(i=>i.value.trim()!=='');
+}
+function tickClock(){
+  const n=getNow();
+  $('#clockT').textContent=n.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',second:'2-digit'});
+  $('#clockD').textContent=n.toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric'});
+  if($('#panel-posted').classList.contains('on')&&!isTypingPosted()&&!dragActive){renderDockSummary();renderPosted();}
+}
+setInterval(tickClock,1000);
+
+// ===== Role =====
+$('#roleToggle').addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  role=b.dataset.role;
+  $$('#roleToggle button').forEach(x=>x.classList.toggle('on',x===b));
+  $('#app').classList.toggle('admin',role==='admin');
+  if(role!=='admin'){
+    if($('#panel-completed').classList.contains('on'))switchTab('cal');
+    ['#evOverlay','#inOverlay'].forEach(s=>$(s).classList.remove('on')); // close any open edit form
+  }
+  renderAll();
+});
+
+// ===== Tabs =====
+function switchTab(t){
+  armedDel=null;  // clear any pending delete confirmation when leaving the tab
+  $$('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));
+  $$('.panel').forEach(p=>p.classList.remove('on'));
+  $('#panel-'+t).classList.add('on');
+  renderAll();
+}
+$('#tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)switchTab(b.dataset.tab);});
+
+// ===== Calendar =====
+const MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
+const DOW=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+const TYPE_LABEL={inbound:'Inbound Scheduled',ib_tent:'Inbound Tentative',ob_tent:'Outbound Tentative',ob_sched:'Outbound Scheduled',shipment:'Shipment'};
+// Inbound-class types carry L1/L2/L3 build hours and flow into Posted hours / the pallet pipeline.
+// "Shipment" is in-house inventory that's already on-site but still needs building — same math as inbound.
+const isInboundType=t=>t==='inbound'||t==='ib_tent'||t==='shipment';
+// Calendar filter state: which categories show, whether shipped trucks show, and a text query.
+const calFilter={cats:new Set(['inbound','ib_tent','ob_sched','ob_tent','shipment','_bid']),showShipped:true,q:''};
+function passesFilter(e){
+  const cat=e._bid?'_bid':e.type;
+  if(!calFilter.cats.has(cat))return false;
+  if(!calFilter.showShipped&&!isInboundType(e.type)&&e.shipped)return false;
+  if(calFilter.q){
+    const q=calFilter.q.toLowerCase();
+    const hay=[e.ship,e.po,e.arc,...(e.truckArcs||[])].filter(Boolean).join(' ').toLowerCase();
+    if(!hay.includes(q))return false;
+  }
+  return true;
+}
+function renderCal(){
+  $('#dowRow').innerHTML=DOW.map(d=>`<div class="dow">${d}</div>`).join('');
+  $('#calMonth').textContent=MONTHS[calRef.getMonth()]+' '+calRef.getFullYear();
+  const first=new Date(calRef.getFullYear(),calRef.getMonth(),1);
+  const start=new Date(first);start.setDate(1-first.getDay());
+  let html='';
+  for(let i=0;i<42;i++){
+    const d=new Date(start);d.setDate(start.getDate()+i);
+    const dim=d.getMonth()!==calRef.getMonth();
+    const isToday=iso(d)===iso(today);
+    const dayEvents=events.filter(e=>e.date===iso(d)&&passesFilter(e)).slice().sort((a,b)=>evRankFor(a)-evRankFor(b));
+    html+=`<div class="cell ${dim?'dim':''} ${isToday?'today':''}" data-date="${iso(d)}">
+      <div class="dnum">${d.getDate()}</div>
+      ${dayEvents.map(e=>{
+        const isIB=isInboundType(e.type);
+        const label=(isIB&&e.type!=='shipment')?((e.po&&e.po.trim())||e.ship||TYPE_LABEL[e.type]):(e.ship||TYPE_LABEL[e.type]);
+        const shippedCls=(!isIB&&e.shipped)?' shipped':'';
+        const shipMark=(!isIB&&e.shipped)?'✓ ':'';
+        const shipTitle=(!isIB&&e.shipped)?` · Shipped${e.shippedAt?' '+e.shippedAt:''}`:'';
+        const dragAttr=(role==='admin'&&!e._bid)?'draggable="true" data-draggable="1"':'';
+        return `<div class="ev ${e._bid?'bid':e.type}${shippedCls}" data-ev="${e.id}" ${dragAttr} title="${e._bid?'Reminder':TYPE_LABEL[e.type]}: ${e.ship||''}${(isIB&&e.type!=='shipment'&&e.po)?' · PO '+e.po:''}${shipTitle}"><span class="ev-ic">${iconFor(e)}</span>${shipMark}${label}</div>`;
+      }).join('')}
+    </div>`;
+  }
+  $('#calGrid').innerHTML=html;
+}
+$('#prevM').onclick=()=>{calRef.setMonth(calRef.getMonth()-1);renderCal();};
+$('#nextM').onclick=()=>{calRef.setMonth(calRef.getMonth()+1);renderCal();};
+$('#todayBtn').onclick=()=>{calRef=new Date(today.getFullYear(),today.getMonth(),1);renderCal();};
+$('#calGrid').addEventListener('click',e=>{
+  const evEl=e.target.closest('.ev');
+  if(evEl){const id=+evEl.dataset.ev;role==='admin'?openEvent(id):openEventView(id);return;}
+  if(role!=='admin')return;
+  const cell=e.target.closest('.cell');
+  if(cell)openEvent(null,cell.dataset.date);
+});
+$('#addEventBtn').onclick=()=>openEvent(null,iso(today));
+
+// ===== Calendar filters =====
+function syncFilterBtnLabel(){
+  const allCats=['inbound','ib_tent','ob_sched','ob_tent','shipment','_bid'];
+  const allOn=allCats.every(c=>calFilter.cats.has(c));
+  $('#fReset').textContent = allOn ? 'clear' : 'check all';
+}
+$('#calFilters').addEventListener('click',e=>{
+  const cat=e.target.closest('[data-fcat]');
+  if(cat){
+    const c=cat.dataset.fcat;
+    if(calFilter.cats.has(c))calFilter.cats.delete(c);else calFilter.cats.add(c);
+    cat.classList.toggle('on');syncFilterBtnLabel();renderCal();return;
+  }
+  const hs=e.target.closest('[data-fhideshipped]');
+  if(hs){
+    calFilter.showShipped=!calFilter.showShipped;
+    hs.classList.toggle('on',calFilter.showShipped);
+    hs.textContent=calFilter.showShipped?'Show shipped':'Hide shipped';
+    renderCal();return;
+  }
+  if(e.target.id==='fReset'){
+    const allCats=['inbound','ib_tent','ob_sched','ob_tent','shipment','_bid'];
+    const allOn=allCats.every(c=>calFilter.cats.has(c));
+    if(allOn){
+      // everything's on → turn all categories OFF so you can pick just a few
+      calFilter.cats=new Set();
+      $$('#calFilters .fchip[data-fcat]').forEach(ch=>ch.classList.remove('on'));
+    } else {
+      // something's filtered → restore all ON (and clear search)
+      calFilter.cats=new Set(allCats);
+      calFilter.q='';$('#calSearch').value='';
+      $$('#calFilters .fchip[data-fcat]').forEach(ch=>ch.classList.add('on'));
+    }
+    e.target.textContent = allOn ? 'check all' : 'clear';
+    renderCal();
+    syncFilterBtnLabel();
+  }
+});
+$('#calSearch').addEventListener('input',e=>{calFilter.q=e.target.value.trim();renderCal();});
+
+// ===== Drag an event tile to another day to reschedule (admin only) =====
+let dragEvId=null;
+$('#calGrid').addEventListener('dragstart',e=>{
+  if(role!=='admin')return;
+  const tile=e.target.closest('.ev[data-draggable]');
+  if(!tile){e.preventDefault();return;}
+  dragEvId=+tile.dataset.ev;
+  e.dataTransfer.effectAllowed='move';
+  try{e.dataTransfer.setData('text/plain',String(dragEvId));}catch(_){}
+  tile.style.opacity='.4';
+});
+$('#calGrid').addEventListener('dragend',e=>{
+  const tile=e.target.closest('.ev');if(tile)tile.style.opacity='';
+  $$('.cell.drop-target').forEach(c=>c.classList.remove('drop-target'));
+});
+$('#calGrid').addEventListener('dragover',e=>{
+  if(role!=='admin'||dragEvId==null)return;
+  const cell=e.target.closest('.cell');if(!cell)return;
+  e.preventDefault();e.dataTransfer.dropEffect='move';
+  $$('.cell.drop-target').forEach(c=>{if(c!==cell)c.classList.remove('drop-target');});
+  cell.classList.add('drop-target');
+});
+$('#calGrid').addEventListener('drop',e=>{
+  if(role!=='admin'||dragEvId==null)return;
+  const cell=e.target.closest('.cell');if(!cell)return;
+  e.preventDefault();
+  const ev=events.find(x=>x.id===dragEvId);
+  if(ev&&cell.dataset.date&&ev.date!==cell.dataset.date){ev.date=cell.dataset.date;void db.upsertEvent(ev);renderAll();}
+  dragEvId=null;
+});
+
+// ===== Event modal =====
+function syncTypeFields(){
+  const t=$('#evType').value;
+  const isIB=isInboundType(t);
+  $$('.ib-fields').forEach(x=>x.style.display=isIB?'block':'none');
+  $$('.ob-fields').forEach(x=>x.style.display=isIB?'none':'block');
+  if(!isIB)renderTruckArcPicker();
+  $('#evShipLbl').textContent=isIB?'Shipment name':'Truck name';
+  $('#evShip').placeholder=isIB?'e.g. Mantis':'e.g. Truck A';
+  const swatchVar={inbound:'--inbound',ib_tent:'--ib-tent',ob_tent:'--ob-tent',ob_sched:'--ob-sched',shipment:'--shipment'}[t];
+  $('#evTypeSwatch').style.background=`var(${swatchVar})`;
+  updateLinkField(isIB);
+}
+function updateLinkField(isIB){
+  // Show the "link existing plan" picker only for inbound categories, only when promoting isn't active,
+  // only when there are manual plans available, and only if this event isn't already linked.
+  const alreadyLinked=editingEvId && (events.find(e=>e.id===editingEvId)||{}).linkedFrom;
+  const avail=manualInbound.filter(m=>!m.completed);
+  const show=isIB && !promoteManualId && !alreadyLinked && avail.length>0;
+  $('#evLinkField').style.display=show?'block':'none';
+  if(!show){linkedPlanId=null;$('#evLinkPlan').value='';return;}
+  if(show){
+    const cur=$('#evLinkPlan').value;
+    $('#evLinkPlan').innerHTML='<option value="">— none —</option>'+
+      avail.map(m=>`<option value="${m.id}">${m.ship||'(no name)'}${m.po?' · '+m.po:''} — L1 ${fmtNum(m.l1||0)} / L2 ${fmtNum(m.l2||0)} / L3 ${fmtNum(m.l3||0)}</option>`).join('');
+    if(avail.some(m=>String(m.id)===cur))$('#evLinkPlan').value=cur;
+  }
+}
+$('#evLinkPlan').addEventListener('change',e=>{
+  const id=e.target.value;
+  if(!id){linkedPlanId=null;return;}
+  const m=manualInbound.find(x=>String(x.id)===id);
+  if(!m)return;
+  linkedPlanId=id;
+  $('#evShip').value=m.ship||'';
+  $('#evPO').value=m.po||'';
+  $('#evL1').value=fmtNum(m.l1);$('#evL2').value=fmtNum(m.l2);$('#evL3').value=fmtNum(m.l3);
+  $('#evPallets').value=m.pallets!=null?m.pallets:'';
+  $('#evWeight').value=m.weight!=null?m.weight:'';
+});
+$('#evType').addEventListener('change',syncTypeFields);
+function setObOptions(visible){
+  $$('#evType .ob-opt').forEach(o=>{o.hidden=!visible;o.disabled=!visible;});
+}
+// Build the checklist of completed ARCs available to load on THIS truck.
+// Shows: ARCs not on any truck (available) + ARCs already on this truck (so you can uncheck).
+function renderTruckArcPicker(){
+  const box=$('#evTruckArcs'); if(!box)return;
+  const onThis=new Set(editingTruckArcs);
+  const seen=new Set(); const cands=[];
+  // 1) completed (built) ARCs — available, or already on this truck
+  completed.forEach(c=>{
+    const k=arcKey(c.ship,c.arc);
+    if(seen.has(k))return; seen.add(k);
+    const other=assignedToTruckOther(c.ship,c.arc,editingEvId);
+    if(c.shipped&&!onThis.has(k))return;
+    if(other&&!onThis.has(k))return;
+    cands.push({k,ship:c.ship,arc:c.arc,pal:arcPallets[k]||0,building:false});
+  });
+  // 2) still-building ARCs — selectable for planning; flagged building
+  const bld=buildingArcs();
+  Object.entries(bld).forEach(([k,b])=>{
+    if(seen.has(k))return; seen.add(k);
+    const other=assignedToTruckOther(b.ship,b.arc,editingEvId);
+    if(other&&!onThis.has(k))return;  // planned on another truck
+    cands.push({k,ship:b.ship,arc:b.arc,pal:arcPallets[k]||0,building:true,finish:b.finish});
+  });
+  if(!cands.length){box.innerHTML=`<div style="color:var(--txt3);font-size:12px">No ARCs available. Add ARCs in the Posted tab first.</div>`;$('#evTruckSum').textContent='';return;}
+  // Selected (on this truck) float to the top for visibility; stable within each group.
+  cands.sort((a,b)=>{const av=onThis.has(a.k)?0:1, bv=onThis.has(b.k)?0:1; return av-bv;});
+  box.innerHTML=cands.map(c=>{
+    const finTxt=c.building&&c.finish?` <span class="ta-building">building · ${c.finish.toLocaleDateString('en-US',{month:'short',day:'numeric'})}</span>`:'';
+    return `<label class="truck-arc-row ${onThis.has(c.k)?'on':''} ${c.building?'building':''}">
+    <input type="checkbox" data-truck-arc="${c.k}" ${onThis.has(c.k)?'checked':''}>
+    <span class="ta-name">${c.ship} <span style="color:var(--txt3)">${c.arc}</span>${finTxt}</span>
+    <span class="ta-pal">${fmtNum(c.pal)} pal</span>
+  </label>`;}).join('');
+  updateTruckSum();
+}
+// Split the selected ARCs into ready (completed) vs building (planned) for the summary.
+function updateTruckSum(){
+  const completedKeys=new Set(completed.map(c=>arcKey(c.ship,c.arc)));
+  let ready=0, readyN=0, planned=0, plannedN=0;
+  editingTruckArcs.forEach(k=>{
+    const pal=arcPallets[k]||0;
+    if(completedKeys.has(k)){ready+=pal;readyN++;}
+    else{planned+=pal;plannedN++;}
+  });
+  ready=Math.round(ready*100)/100; planned=Math.round(planned*100)/100;
+  const totalPal=Math.round((ready+planned)*100)/100;
+  let txt;
+  if(!editingTruckArcs.length){txt='No ARCs selected yet — check the boxes above to load this truck.';}
+  else{
+    txt=`${readyN} ready · ${fmtNum(ready)} pallets`;
+    if(plannedN)txt+=`  ·  ${plannedN} still building · ${fmtNum(planned)} planned`;
+  }
+  const [cap,capColor,capLbl]=truckPalletStatus(totalPal);
+  let warn='';
+  if(editingTruckArcs.length&&cap==='over')warn=`<div style="margin-top:6px;color:${capColor};font-weight:600;font-size:11.5px">⚠ ${fmtNum(totalPal)} pallets — over the ${TRUCK_PALLET_MAX}-pallet truck cap</div>`;
+  else if(editingTruckArcs.length&&cap==='full')warn=`<div style="margin-top:6px;color:${capColor};font-size:11.5px">${fmtNum(totalPal)} pallets — near truck capacity (${TRUCK_PALLET_TARGET}–${TRUCK_PALLET_MAX})</div>`;
+  $('#evTruckSum').innerHTML=txt+warn;
+}
+// is this ARC on a truck OTHER than the one we're editing?
+function assignedToTruckOther(ship,arc,exceptId){
+  const k=arcKey(ship,arc);
+  for(const e of events){
+    if(e.id===exceptId)continue;
+    if(e.truckArcs&&e.truckArcs.includes(k)&&!e.shipped)return e.ship||'truck';
+  }
+  return null;
+}
+$('#evTruckArcs')?.addEventListener('change',e=>{
+  const c=e.target.closest('[data-truck-arc]'); if(!c)return;
+  const k=c.dataset.truckArc;
+  if(c.checked){if(!editingTruckArcs.includes(k))editingTruckArcs.push(k);}
+  else{editingTruckArcs=editingTruckArcs.filter(x=>x!==k);}
+  const row=c.closest('.truck-arc-row'); if(row)row.classList.toggle('on',c.checked);
+  updateTruckSum();
+});
+function openEvent(id,date){
+  promoteManualId=null;
+  linkedPlanId=null;
+  $('#evLinkPlan').value='';
+  setObOptions(true);
+  editingEvId=id;
+  const ev=id?events.find(e=>e.id===id):null;
+  $('#evTitle').textContent=id?'Edit event':'Add event';
+  $('#evType').value=ev?ev.type:'ib_tent';
+  $('#evDate').value=ev?ev.date:(date||iso(today));
+  $('#evShip').value=ev?(ev.ship||''):'';
+  $('#evPO').value=ev?(ev.po||''):'';
+  $('#evL1').value=ev?fmtNum(ev.l1):'';$('#evL2').value=ev?fmtNum(ev.l2):'';$('#evL3').value=ev?fmtNum(ev.l3):'';
+  $('#evPallets').value=ev&&ev.pallets!=null?ev.pallets:'';$('#evWeight').value=ev&&ev.weight!=null?ev.weight:'';
+  $('#evBOL').value=ev?(ev.bol||''):'';
+  $('#evPalletsOB').value=ev&&ev.pallets!=null?ev.pallets:'';$('#evWeightOB').value=ev&&ev.weight!=null?ev.weight:'';
+  $('#evNotes').value=ev?(ev.notes||''):'';
+  editingTruckArcs = ev&&Array.isArray(ev.truckArcs) ? ev.truckArcs.slice() : [];
+  $('#evShipped').checked = !!(ev&&ev.shipped);
+  renderTruckArcPicker();
+  $('#evDelete').style.display=id?'block':'none';
+  if(ev&&ev.linkedFrom){
+    $('#evLinkedText').textContent=`Linked from plan: ${ev.linkedFrom} (merged into this event)`;
+    $('#evLinkedBanner').style.display='flex';
+  }else{
+    $('#evLinkedBanner').style.display='none';
+  }
+  syncTypeFields();
+  $('#evOverlay').classList.add('on');
+}
+function openEventView(id){
+  const ev=events.find(e=>e.id===id);if(!ev)return;
+  const isIB=isInboundType(ev.type);
+  const dateStr=ev.date?new Date(ev.date+'T00:00:00').toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'}):'';
+  const has=v=>v!==null&&v!==undefined&&String(v).trim()!==''&&!(typeof v==='number'&&isNaN(v));
+  const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  const lines=[];
+  const add=(label,val)=>{if(has(val))lines.push(`<div style="display:flex;justify-content:space-between;gap:16px;padding:8px 0;border-bottom:0.5px solid var(--line)"><span style="color:var(--txt2);font-size:12px">${label}</span><span style="font-weight:500;text-align:right">${esc(val)}</span></div>`);};
+  const addList=(label,raw)=>{
+    if(!has(raw))return;
+    const items=String(raw).split(/[\n,]+/).map(s=>s.trim()).filter(Boolean);
+    const body=items.length<=1
+      ? `<div style="font-weight:500;margin-top:6px">${esc(items[0]||raw)}</div>`
+      : `<div style="margin-top:8px;display:flex;flex-direction:column;gap:4px">${items.map(it=>`<div style="display:flex;align-items:center;gap:8px"><span style="width:5px;height:5px;border-radius:50%;background:var(--ob-tent);flex:0 0 auto"></span><span style="font-weight:500">${esc(it)}</span></div>`).join('')}</div>`;
+    lines.push(`<div style="padding:8px 0;border-bottom:0.5px solid var(--line)"><div style="color:var(--txt2);font-size:12px">${label}</div>${body}</div>`);
+  };
+  add('Category',TYPE_LABEL[ev.type]);
+  add('Date',dateStr);
+  add(isIB?'Shipment':'Truck',ev.ship);
+  if(isIB){
+    add('PO number(s)',ev.po);
+    add('L1 hours',has(ev.l1)&&ev.l1!==0?fmtNum(ev.l1):null);
+    add('L2 hours',has(ev.l2)&&ev.l2!==0?fmtNum(ev.l2):null);
+    add('L3 hours',has(ev.l3)&&ev.l3!==0?fmtNum(ev.l3):null);
+    add('Pallets',ev.pallets);
+    add('Weight',has(ev.weight)?Number(ev.weight).toLocaleString():null);
+  }else{
+    // Shipped status — visible to viewers so they know if the truck has already gone out.
+    const shippedBadge = ev.shipped
+      ? `<span style="display:inline-flex;align-items:center;gap:6px;color:var(--ok);font-weight:600"><span style="width:7px;height:7px;border-radius:50%;background:var(--ok)"></span>Shipped${ev.shippedAt?` <span style="color:var(--txt3);font-weight:400">· ${ev.shippedAt}</span>`:''}</span>`
+      : `<span style="display:inline-flex;align-items:center;gap:6px;color:var(--txt2)"><span style="width:7px;height:7px;border-radius:50%;background:var(--txt3)"></span>Not yet shipped</span>`;
+    lines.push(`<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:0.5px solid var(--line)"><span style="color:var(--txt2);font-size:12px">Status</span>${shippedBadge}</div>`);
+    add('BOL number',ev.bol);
+    const tp=truckPalletTotal(ev);
+    if(tp!=null){
+      const [cap,capColor,capLbl]=truckPalletStatus(tp);
+      const capNote = cap!=='ok' ? ` <span style="color:${capColor};font-size:11px;font-weight:600">${cap==='over'?'⚠ over cap':capLbl}</span>` : '';
+      lines.push(`<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:0.5px solid var(--line)"><span style="color:var(--txt2);font-size:12px">Pallets</span><span style="font-weight:500">${fmtNum(tp)}${capNote}</span></div>`);
+    }
+    add('Weight',has(ev.weight)?Number(ev.weight).toLocaleString():null);
+    // Assigned ARCs on this truck, each tagged ready (built) or still building.
+    if(Array.isArray(ev.truckArcs)&&ev.truckArcs.length){
+      const completedKeys=new Set(completed.map(c=>arcKey(c.ship,c.arc)));
+      const bld=buildingArcs();
+      // Sort: ready first; then building by soonest finish (no-date building last).
+      const sortedKeys=ev.truckArcs.slice().sort((ka,kb)=>{
+        const ra=completedKeys.has(ka), rb=completedKeys.has(kb);
+        if(ra!==rb)return ra?-1:1;            // ready before building
+        if(ra&&rb)return 0;                    // both ready → keep order
+        const fa=bld[ka]&&bld[ka].finish?bld[ka].finish.getTime():Infinity;
+        const fb=bld[kb]&&bld[kb].finish?bld[kb].finish.getTime():Infinity;
+        return fa-fb;                          // both building → soonest finish first
+      });
+      const items=sortedKeys.map(k=>{
+        const[ship,arc]=k.split('|');
+        const pal=arcPallets[k]||0;
+        const ready=completedKeys.has(k);
+        const finish=bld[k]&&bld[k].finish?bld[k].finish.toLocaleDateString('en-US',{month:'short',day:'numeric'}):null;
+        const tag=ready
+          ? `<span style="color:var(--ok);font-size:10.5px;margin-left:6px">ready</span>`
+          : `<span style="color:var(--warn);font-size:10.5px;font-style:italic;margin-left:6px">building${finish?' · '+finish:''}</span>`;
+        const dot=ready?'var(--ok)':'var(--warn)';
+        return `<div style="display:flex;align-items:center;gap:8px"><span style="width:6px;height:6px;border-radius:50%;background:${dot};flex:0 0 auto"></span><span style="font-weight:500;flex:1">${esc(ship)} <span style="color:var(--txt3)">${esc(arc)}</span>${tag}</span><span style="color:var(--txt2);font-size:12px">${fmtNum(pal)} pal</span></div>`;
+      }).join('');
+      const readyN=ev.truckArcs.filter(k=>completedKeys.has(k)).length;
+      lines.push(`<div style="padding:8px 0;border-bottom:0.5px solid var(--line)"><div style="color:var(--txt2);font-size:12px;margin-bottom:8px">ARCs on this truck <span style="color:var(--txt3)">(${readyN}/${ev.truckArcs.length} ready)</span></div><div style="display:flex;flex-direction:column;gap:6px">${items}</div></div>`);
+    }
+    if(has(ev.notes)){
+      lines.push(`<div style="padding:8px 0;border-bottom:0.5px solid var(--line)"><div style="color:var(--txt2);font-size:12px;margin-bottom:4px">Notes</div><div style="font-weight:500;white-space:pre-wrap">${esc(ev.notes)}</div></div>`);
+    }
+  }
+  $('#evViewTitle').textContent=ev.ship||TYPE_LABEL[ev.type];
+  $('#evViewBody').innerHTML=lines.join('')||'<p style="color:var(--txt3)">No additional details.</p>';
+  $('#evViewOverlay').classList.add('on');
+}
+$('#evViewClose').onclick=()=>$('#evViewOverlay').classList.remove('on');
+function openEventFromManual(manId){
+  const m=manualInbound.find(x=>String(x.id)===String(manId));
+  if(!m)return;
+  promoteManualId=manId;
+  setObOptions(false);                    // inbound rows can only become inbound events
+  editingEvId=null;                       // creating a NEW event from this row
+  $('#evTitle').textContent='Schedule onto calendar';
+  $('#evType').value='ib_tent';           // default to tentative; user can pick Inbound
+  $('#evDate').value=iso(today);
+  $('#evShip').value=m.ship||'';
+  $('#evPO').value=m.po||'';              // carry PO forward if the manual row had one
+  $('#evL1').value=fmtNum(m.l1);$('#evL2').value=fmtNum(m.l2);$('#evL3').value=fmtNum(m.l3);
+  $('#evPallets').value=m.pallets!=null?m.pallets:'';$('#evWeight').value=m.weight!=null?m.weight:'';
+  $('#evBOL').value='';$('#evPalletsOB').value='';$('#evWeightOB').value='';$('#evNotes').value='';
+  $('#evDelete').style.display='none';
+  syncTypeFields();
+  $('#evOverlay').classList.add('on');
+}
+$('#evCancel').onclick=()=>{promoteManualId=null;linkedPlanId=null;$('#evOverlay').classList.remove('on');};
+$('#evSave').onclick=()=>{
+  const t=$('#evType').value;const isIB=isInboundType(t);
+  const num=v=>v===''?null:parseFloat(v);
+  if(!$('#evDate').value){alert('A date is required to place this on the calendar.');return;}
+  const data={type:t,date:$('#evDate').value,ship:$('#evShip').value.trim()};
+  if(isIB){data.po=$('#evPO').value.trim();data.l1=num($('#evL1').value)||0;data.l2=num($('#evL2').value)||0;data.l3=num($('#evL3').value)||0;data.pallets=num($('#evPallets').value);data.weight=num($('#evWeight').value);}
+  else{data.bol=$('#evBOL').value.trim();data.weight=num($('#evWeightOB').value);data.notes=$('#evNotes').value.trim();
+    // Truck assignment: which completed ARCs are loaded. Pallet count auto-sums from them.
+    data.truckArcs=editingTruckArcs.slice();
+    data.shipped=$('#evShipped').checked;
+    const palSum=editingTruckArcs.reduce((s,k)=>s+(arcPallets[k]||0),0);
+    data.pallets=editingTruckArcs.length?Math.round(palSum*100)/100:num($('#evPalletsOB').value);
+  }
+  let linkedName=null;
+  if(linkedPlanId&&isIB){
+    const lp=manualInbound.find(m=>String(m.id)===String(linkedPlanId));
+    if(lp)linkedName=lp.ship||lp.po||'a plan';
+  }
+  if(linkedName)data.linkedFrom=linkedName;
+  if(editingEvId){
+    const ev=events.find(e=>e.id===editingEvId);
+    Object.assign(ev,data);
+    // If this was the auto bid marker and the user edited it, they're claiming it as a real
+    // event — detach it so the auto-logic stops managing (and stops clearing) it.
+    delete ev._bid;
+    void db.upsertEvent(ev);
+  }
+  else{data.id=Date.now();events.push(data);void db.upsertEvent(data);}
+  // Sync shipped state from the truck onto its assigned completed ARC records:
+  // a shipped truck ships all its ARCs; un-shipping returns them to the floor.
+  if(!isIB){
+    const shipped=$('#evShipped').checked;
+    editingTruckArcs.forEach(k=>{
+      completed.forEach(c=>{ if(arcKey(c.ship,c.arc)===k){ c.shipped=shipped; c.shippedAt=shipped?getNow().toLocaleString():null; if(c._dbId!=null)void db.updateCompletedShipped(c._dbId,!!c.shipped,c.shippedAt??null); } });
+    });
+  }
+  if(promoteManualId){void db.deleteManualInbound(parseInt(promoteManualId));manualInbound=manualInbound.filter(m=>String(m.id)!==String(promoteManualId));promoteManualId=null;}
+  if(linkedPlanId&&isIB){void db.deleteManualInbound(parseInt(linkedPlanId));manualInbound=manualInbound.filter(m=>String(m.id)!==String(linkedPlanId));}
+  linkedPlanId=null;
+  $('#evOverlay').classList.remove('on');renderAll();
+};
+$('#evDelete').onclick=()=>{void db.deleteEvent(editingEvId);events=events.filter(e=>e.id!==editingEvId);$('#evOverlay').classList.remove('on');renderAll();};
+$('#evUnlinkBtn').onclick=()=>{
+  const ev=events.find(e=>e.id===editingEvId);
+  if(!ev||!ev.linkedFrom)return;
+  if(!confirm(`Unlink "${ev.linkedFrom}"? Its shipment and hours move back to Inbound Hours as a manual row. The calendar event keeps its PO# and date.`))return;
+  // recreate a manual row from the event's plan data
+  manualInbound.push({
+    id:Date.now(),
+    ship:ev.linkedFrom||ev.ship||'',
+    po:ev.po||'',
+    l1:ev.l1||0,l2:ev.l2||0,l3:ev.l3||0,
+    pallets:ev.pallets??null,weight:ev.weight??null,
+    completed:false
+  });
+  // strip plan data off the event, keep PO# + date + category
+  ev.ship='';
+  ev.l1=0;ev.l2=0;ev.l3=0;
+  ev.pallets=null;ev.weight=null;
+  delete ev.linkedFrom;
+  const newMan=manualInbound[manualInbound.length-1];
+  void db.upsertManualInbound(newMan);
+  void db.upsertEvent(ev);
+  $('#evOverlay').classList.remove('on');renderAll();
+};
+
+// Still-building ARCs (have active, not-done rows) with their latest finish date across lines.
+function buildingArcs(){
+  const now=getNow();
+  const arcFinish={}; const info={};
+  [1,2,3].forEach(line=>{
+    let cursor=new Date(now);
+    (posted[line]||[]).forEach(r=>{
+      if(r.done)return;
+      const res=calcFinish(cursor,r.hrs);
+      if(res.finish){
+        cursor=res.finish;
+        const k=arcKey(r.ship,r.arc);
+        if(!arcFinish[k]||res.finish>arcFinish[k]){arcFinish[k]=res.finish;}
+        info[k]={ship:r.ship,arc:r.arc,finish:res.finish};
+      }
+    });
+  });
+  // use the latest finish per key
+  Object.keys(info).forEach(k=>info[k].finish=arcFinish[k]);
+  return info; // {key:{ship,arc,finish}}
+}
+
+// ===== Posted tracker =====
+// Projected 7-day load = pallets lines 1-3 still must build within 7 days (building-only).
+// Bid day = the day AVAILABLE + projected building pallets first EXCEEDS 60.
+// Floor starts at available (built, un-committed) pallets day-0; each building ARC adds on its
+// finish day. Committed pallets are excluded (already bid). 48-60 is the comfortable sweet spot;
+// over 60 is when a bid package should go out.
+function computeProjection(threshold=60, windowDays=7){
+  const now=getNow();
+  const windowEnd=new Date(now); windowEnd.setDate(windowEnd.getDate()+windowDays);
+  // For each active ARC (shipment+arc), find its LATEST finish across all lines it appears on.
+  const arcFinish={};  // key -> latest finish Date
+  [1,2,3].forEach(line=>{
+    let cursor=new Date(now);
+    (posted[line]||[]).forEach(r=>{
+      if(r.done)return;  // line finished — doesn't consume future build time or project pallets
+      const res=calcFinish(cursor,r.hrs);
+      if(res.finish){
+        cursor=res.finish;
+        const k=arcKey(r.ship,r.arc);
+        if(!arcFinish[k]||res.finish>arcFinish[k]) arcFinish[k]=res.finish;
+      }
+    });
+  });
+  const items=[];  // building ARCs landing within the window
+  Object.entries(arcFinish).forEach(([k,finish])=>{
+    items.push({finish,pallets:arcPallets[k]||0});
+  });
+  const inWin=items.filter(it=>it.finish<=windowEnd).sort((a,b)=>a.finish-b.finish);
+  const projectedTotal=Math.round(inWin.reduce((s,it)=>s+it.pallets,0)*100)/100;  // building-only (display)
+
+  // Bid day: available (un-committed) day-0, then building ARCs stack on by finish day; first day >60.
+  const dock=dockTotal();  // available pallets only (committed excluded)
+  let bidDay=null;
+  if(dock>threshold){
+    bidDay=new Date(now);  // already over 60 with available pallets today
+  } else {
+    let running=dock;
+    for(const it of inWin){running+=it.pallets;if(running>threshold){bidDay=it.finish;break;}}
+  }
+  return {total:projectedTotal, bidDay, combined:Math.round((dock+projectedTotal)*100)/100};
+}
+
+// Stage 2 will populate this from outbound events' assigned ARCs. Stage 1: nothing is on a truck.
+function assignedToTruck(ship,arc){
+  for(const e of events){
+    if(e.truckArcs&&e.truckArcs.some(k=>k===arcKey(ship,arc))&&!e.shipped){
+      return e.ship||'truck';
+    }
+  }
+  return null;
+}
+// A truck's live pallet total = current sum of its assigned ARCs' pallet counts (reflects true-ups).
+// Falls back to the event's stored pallets only if it has no assigned ARCs.
+function truckPalletTotal(ev){
+  if(Array.isArray(ev.truckArcs)&&ev.truckArcs.length){
+    return Math.round(ev.truckArcs.reduce((s,k)=>s+(arcPallets[k]||0),0)*100)/100;
+  }
+  return ev.pallets!=null?ev.pallets:null;
+}
+// Truck pallet capacity status vs the 28 target / 30 hard cap.
+function truckPalletStatus(total){
+  if(total>TRUCK_PALLET_MAX)return['over','var(--danger)',`over ${TRUCK_PALLET_MAX}`];
+  if(total>=TRUCK_PALLET_TARGET)return['full','var(--ob-tent)',`near cap (${TRUCK_PALLET_TARGET}-${TRUCK_PALLET_MAX})`];
+  return['ok','var(--ok)',''];
+}
+// Pallets at dock (available) = completed ARCs not shipped AND not assigned to a truck.
+function floorPalletSum(){
+  const counted=new Set();
+  let sum=0;
+  completed.filter(c=>!c.shipped).forEach(c=>{
+    const k=arcKey(c.ship,c.arc);
+    if(counted.has(k))return;
+    if(assignedToTruck(c.ship,c.arc))return;  // committed to a truck → not "available at dock"
+    counted.add(k);
+    sum+=arcPallets[k]||0;
+  });
+  return Math.round(sum*100)/100;
+}
+// Committed = completed ARCs assigned to an unshipped truck (still on floor, spoken for).
+function committedPalletSum(){
+  const counted=new Set();
+  let sum=0;
+  completed.filter(c=>!c.shipped).forEach(c=>{
+    const k=arcKey(c.ship,c.arc);
+    if(counted.has(k))return;
+    if(!assignedToTruck(c.ship,c.arc))return;
+    counted.add(k);
+    sum+=arcPallets[k]||0;
+  });
+  return Math.round(sum*100)/100;
+}
+// Available pallets at dock (drives next-bid floor). No manual base anymore.
+function dockTotal(){ return floorPalletSum(); }
+// Everything physically on the floor (available + committed) — drives dock STATUS.
+function floorOccupancy(){ return Math.round((floorPalletSum()+committedPalletSum())*100)/100; }
+
+// Dock status reflects AVAILABLE pallets (built, un-committed). 48-60 is the comfortable sweet
+// spot; over 60 is over capacity (the bid marker handles telling you when to bid). No bid advice here.
+function dockStatusLabel(p){
+  if(p>60)return['Over capacity','var(--danger)'];
+  if(p>=48)return['Sweet spot','var(--ok)'];
+  return['Building up','var(--ob-tent)'];
+}
+
+// The "Submit Bid Package" marker is a single, always-auto-updating event.
+// Every render we remove the existing auto-marker (still flagged _bid) and recompute it
+// from dock + projected. If the floor reaches 48, place one marker on the crossing day;
+// otherwise none. Claimed events (category changed → _bid stripped) are never touched here,
+// so stale/duplicate markers can't accumulate.
+// Stable ID for the auto bid marker so concurrent clients all upsert THE SAME row instead of
+// creating duplicates. With surgical writes there's no truncate-then-insert to clean up dupes.
+const BID_MARKER_ID = -1;
+function syncBidMarker(){
+  if(role!=='admin')return;  // only admin's session manages the marker (avoids cross-viewer dupes)
+  const hadMarker = events.some(e=>e._bid);
+  // remove any existing auto-marker locally (we'll re-push the fresh one below if needed)
+  events=events.filter(e=>!e._bid);
+  const {bidDay}=computeProjection();
+  if(bidDay){
+    const marker={id:BID_MARKER_ID,type:'ob_tent',date:iso(bidDay),ship:'Submit Bid Package',_bid:true};
+    events.push(marker);
+    // Don't write the marker to DB on every render — only when the date actually changes.
+    // We track this via a module-level cache.
+    if(_lastBidDayWritten !== marker.date){
+      void db.upsertEvent(marker);
+      _lastBidDayWritten = marker.date;
+    }
+  } else if(hadMarker || _lastBidDayWritten !== null){
+    void db.deleteEvent(BID_MARKER_ID);
+    _lastBidDayWritten = null;
+  }
+}
+let _lastBidDayWritten: string | null = null;
+
+function renderDockSummary(){
+  const proj=computeProjection();
+  const dock=dockTotal();           // available built pallets (not shipped, not on truck)
+  const committed=committedPalletSum();
+  const occupancy=floorOccupancy(); // available + committed (physical floor)
+  const [statusTxt,statusColor]=dockStatusLabel(dock);  // status reflects AVAILABLE, not committed
+  // Dock status subtext: what's physically on the floor and how much is already committed/leaving.
+  const floorSub = committed>0
+    ? `<div style="font-size:11.5px;color:var(--txt2);margin-top:4px">${fmtNum(occupancy)} on floor · <span style="color:var(--ob-sched)">${fmtNum(committed)} committed (leaving)</span></div>`
+    : `<div style="font-size:11.5px;color:var(--txt2);margin-top:4px">${fmtNum(occupancy)} on floor</div>`;
+  $('#dockSummary').innerHTML=`
+    <div class="metric"><div class="lbl">Pallets at dock (available)</div><div class="val">${fmtNum(dock)}</div>${committed>0?`<div style="font-size:10.5px;color:var(--txt3);margin-top:2px">${fmtNum(committed)} more committed to trucks</div>`:''}</div>
+    <div class="metric"><div class="lbl">Dock status</div><div class="val" style="font-size:18px;color:${statusColor}">${statusTxt}</div>${floorSub}<div style="font-size:10.5px;color:var(--txt3);margin-top:2px">sweet spot 48–60 available</div></div>
+    <div class="metric"><div class="lbl">Total shipments in queue</div><div class="val">${queueCount}</div>${queueUpdated?`<div style="font-size:10.5px;color:var(--txt3);margin-top:2px">updated ${queueUpdated}</div>`:''}</div>
+    <div class="metric"><div class="lbl">Projected 7-day load (pallets)</div><div class="val" style="color:${proj.combined>60?'var(--ob-tent)':'inherit'}">${fmtNum(proj.total)}</div><div style="font-size:10.5px;color:var(--txt3);margin-top:2px">+ ${fmtNum(dock)} available = ${fmtNum(proj.combined)} projected${proj.bidDay?`<br><span style="color:var(--ob-tent)">exceeds 60 on ${proj.bidDay.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'})}</span>`:''}</div></div>`;
+  $('#dockEditors').innerHTML=`
+    <div><label style="font-size:11px;color:var(--txt2);display:block;margin-bottom:4px">Shipments in queue</label><input id="queueIn" type="number" value="${queueCount}" style="width:120px;padding:6px 8px"></div>
+    <button class="act" id="dockSaveBtn">Update</button>`;
+}
+$('#app')?.addEventListener('click',e=>{
+  if(e.target.id==='dockSaveBtn'&&role==='admin'){
+    const q=parseInt($('#queueIn').value,10);
+    if(!isNaN(q)){queueCount=q;queueUpdated=getNow().toLocaleString();void db.setAppStateFields({queueCount,queueUpdated});}
+    renderDockSummary();
+  }
+});
+
+// ===== ARC pallet counts (one row per unique shipment+ARC) =====
+function uniqueArcs(){
+  // ordered, de-duped list of ARCs that still have at least one ACTIVE row (still building).
+  // Fully-completed ARCs drop out — their pallets move to "Pallets at dock".
+  const seen=new Map();
+  [1,2,3].forEach(line=>(posted[line]||[]).forEach(r=>{
+    const k=arcKey(r.ship,r.arc);
+    if(!seen.has(k))seen.set(k,{ship:r.ship,arc:r.arc,key:k,state:'active'});
+  }));
+  return [...seen.values()];
+}
+function renderArcPallets(){
+  const arcs=uniqueArcs();
+  // ARCs missing a pallet count sink to the bottom (stable within each group) and get a warning cue.
+  const sorted=arcs.slice().sort((a,b)=>{
+    const az=(arcPallets[a.key]||0)===0, bz=(arcPallets[b.key]||0)===0;
+    return az===bz?0:(az?1:-1);
+  });
+  let html='<thead><tr><th>Shipment</th><th>ARC</th><th class="num">Pallets</th></tr></thead><tbody>';
+  if(!sorted.length)html+='<tr><td colspan="3" style="color:var(--txt3)">No ARCs in build. Add ARCs in the tracker above.</td></tr>';
+  sorted.forEach(a=>{
+    const pal=arcPallets[a.key]||0;
+    const needs=pal===0;
+    const palCell=`<span class="viewer-only">${fmtNum(pal)}</span><input class="admin-only hrs-edit" type="number" step="0.01" min="0" data-arcpal="${a.key}" value="${fmtNum(pal)}" style="width:80px;padding:4px 8px;text-align:right" title="Total pallets for this ARC">`;
+    html+=`<tr class="${needs?'needs-pal':''}"><td>${needs?`<span style="color:var(--warn);font-weight:600">${a.ship}</span><span class="needs-tag">needs count</span>`:a.ship}</td><td>${a.arc}</td><td class="num">${palCell}</td></tr>`;
+  });
+  html+='</tbody>';
+  $('#arcPalTbl').innerHTML=html;
+}
+$('#arcPalTbl')?.addEventListener('change',e=>{
+  const inp=e.target.closest('[data-arcpal]');
+  if(!inp||role!=='admin')return;
+  const k=inp.dataset.arcpal;
+  const v=parseFloat(inp.value);
+  if(isNaN(v)||v<0){inp.value=fmtNum(arcPallets[k]||0);return;}
+  arcPallets[k]=v;
+  void db.setArcPalletsCount(k,v);
+  renderArcPallets();renderDockSummary();
+});
+
+function renderPosted(){
+  const now=getNow();let html='<thead><tr><th>Shipment</th><th>ARC</th><th class="num">Remaining hrs</th><th>Projected finish</th><th></th></tr></thead><tbody>';
+  let metrics=[];
+  [1,2,3].forEach(line=>{
+    const rows=posted[line];const total=rows.reduce((s,r)=>s+(r.done?0:r.hrs),0);
+    metrics.push(total);
+    html+=`<tr class="line-hdr"><td colspan="5">Line ${line} <span style="color:var(--txt3);font-weight:400">(L${line} work)</span></td></tr>`;
+    let cursor=new Date(now);
+    rows.forEach((r,i)=>{
+      if(r.done){
+        html+=`<tr class="prow line-done" draggable="false" data-line="${line}" data-id="${r.id}">
+          <td><span class="drag-h admin-only" title="Drag to reorder within line">⠿</span>${r.ship}</td>
+          <td>${r.arc}</td>
+          <td class="num"><span class="viewer-only">0</span><input class="admin-only hrs-edit" type="number" value="0" style="width:72px;padding:4px 6px;text-align:right" disabled title="Line complete — 0 hours remaining (original ${fmtNum(r.hrs)}h; undo to restore)"></td>
+          <td class="finish"><span style="color:var(--ok)">line done</span></td>
+          <td class="admin-only" style="text-align:right"><button class="icon" data-done="${line}:${r.id}" title="Undo — mark this line not done" style="color:var(--ok)">↩</button></td></tr>`;
+        return;
+      }
+      const res=calcFinish(cursor,r.hrs);
+      let finishTxt;
+      if(res.label==='Complete'){finishTxt='—';}
+      else if(res.finish){
+        const fd=res.finish, isToday=fd.toDateString()===now.toDateString();
+        if(isToday){finishTxt=res.label;}
+        else{
+          const dayLbl=fd.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'});
+          finishTxt=`${dayLbl} · ${res.label}`+(res.daysOut>0?` <span style="color:var(--txt3)">(+${res.daysOut}d)</span>`:'');
+        }
+      } else {finishTxt=res.label;}
+      if(res.finish)cursor=res.finish;
+      html+=`<tr class="prow" draggable="false" data-line="${line}" data-id="${r.id}">
+        <td><span class="drag-h admin-only" title="Drag to reorder within line">⠿</span><span class="viewer-only">${r.ship}</span><input class="admin-only name-edit" data-rename="${line}:${r.id}:ship" value="${(r.ship||'').replace(/"/g,'&quot;')}" title="Rename shipment (updates this ARC across all lines)"></td>
+        <td><span class="viewer-only">${r.arc}</span><input class="admin-only name-edit" data-rename="${line}:${r.id}:arc" value="${(r.arc||'').replace(/"/g,'&quot;')}" title="Rename ARC (updates across all lines, keeps pallet/truck links)"></td>
+        <td class="num"><span class="viewer-only">${fmtNum(r.hrs)}</span><input class="admin-only hrs-edit" type="number" step="0.01" min="0" data-hrs="${line}:${r.id}" value="${fmtNum(r.hrs)}" style="width:72px;padding:4px 6px;text-align:right" title="Edit remaining hours"></td>
+        <td class="finish ${i===0?'next':''}">${finishTxt}</td>
+        <td class="admin-only" style="text-align:right"><button class="icon" data-done="${line}:${r.id}" title="Mark this line done">✓</button></td></tr>`;
+    });
+    html+=`<tr class="total-row"><td colspan="2">Line ${line} total</td><td class="num">${fmtNum(total)}</td><td colspan="2"></td></tr>`;
+    html+=`<tr class="add-row admin-only"><td><input data-add-ship="${line}" placeholder="Shipment" style="width:100%;padding:5px 8px"></td>
+      <td><input data-add-arc="${line}" placeholder="ARC" style="width:100%;padding:5px 8px"></td>
+      <td class="num"><input data-add-hrs="${line}" type="number" step="0.01" placeholder="hrs" style="width:80px;padding:5px 8px;text-align:right"></td>
+      <td></td><td style="text-align:right"><button class="icon" data-add="${line}" title="Add to Line ${line}" style="color:var(--ok);font-size:16px">+</button></td></tr>`;
+  });
+  html+='</tbody>';
+  $('#postedTbl').innerHTML=html;
+  $('#postedMetrics').innerHTML=[1,2,3].map((l,i)=>`<div class="metric"><div class="lbl">L${l} posted hours</div><div class="val">${fmtNum(metrics[i])}</div></div>`).join('');
+  if(typeof enableHandleDrag==='function')enableHandleDrag();
+}
+$('#postedTbl').addEventListener('click',e=>{
+  const done=e.target.closest('[data-done]');
+  if(done&&role==='admin'){
+    const[line,id]=done.dataset.done.split(':');
+    const r=posted[line].find(x=>x.id===id);
+    if(!r)return;
+    r.done=!r.done;  // toggle this line's done state
+    void db.upsertPostedRow(Number(line) as 1|2|3, r, posted[line].indexOf(r));
+    // If ALL rows for this ARC (across all lines) are now done, aggregate into Completed.
+    const k=arcKey(r.ship,r.arc);
+    const allRows=[];
+    [1,2,3].forEach(L=>(posted[L]||[]).forEach(x=>{if(arcKey(x.ship,x.arc)===k)allRows.push({L,x});}));
+    const allDone=allRows.length>0 && allRows.every(o=>o.x.done);
+    if(allDone){
+      // snapshot the line rows (line + original hours) so an undo can rebuild them exactly
+      const snapshot=allRows.map(o=>({line:o.L,id:o.x.id,ship:o.x.ship,arc:o.x.arc,hrs:o.x.hrs}));
+      const newCompleted={ship:r.ship,arc:r.arc,arcK:k,completedAt:getNow().toLocaleString(),shipped:false,rows:snapshot};
+      completed.push(newCompleted);
+      // Surgical: insert into completed_arcs (get DB id back) + bulk-delete the posted rows for this ARC.
+      const insertedIdx=completed.length-1;
+      void db.addCompleted(newCompleted, insertedIdx).then(dbId=>{ if(completed[insertedIdx])completed[insertedIdx]._dbId=dbId; });
+      void db.deletePostedRowsByArc(r.ship, r.arc);
+      // remove all of this ARC's rows from the active tracker
+      [1,2,3].forEach(L=>{posted[L]=(posted[L]||[]).filter(x=>arcKey(x.ship,x.arc)!==k);});
+    }
+    renderAll();
+    return;
+  }
+  const add=e.target.closest('[data-add]');
+  if(add&&role==='admin'){
+    const line=add.dataset.add;
+    const ship=$(`[data-add-ship="${line}"]`).value.trim();
+    const arc=$(`[data-add-arc="${line}"]`).value.trim();
+    const hrs=parseFloat($(`[data-add-hrs="${line}"]`).value);
+    if(!ship||!arc||isNaN(hrs)){alert('Enter shipment, ARC, and hours.');return;}
+    const newRow={id:'p'+Date.now(),ship,arc,hrs};
+    posted[line].push(newRow);
+    void db.upsertPostedRow(Number(line) as 1|2|3, newRow, posted[line].length-1);
+    renderPosted();renderArcPallets();
+  }
+});
+
+$('#postedTbl').addEventListener('change',e=>{
+  if(role!=='admin')return;
+  const hi=e.target.closest('[data-hrs]');
+  if(hi){
+    const[line,id]=hi.dataset.hrs.split(':');
+    const r=posted[line]?.find(x=>String(x.id)===String(id));
+    if(!r)return;
+    const v=parseFloat(hi.value);
+    if(isNaN(v)||v<0){hi.value=fmtNum(r.hrs);return;}
+    r.hrs=v;
+    void db.upsertPostedRow(Number(line) as 1|2|3, r, posted[line].indexOf(r));
+    renderPosted();return;
+  }
+  // Rename ship/arc — propagates across ALL lines of that ARC and migrates pallet + truck links.
+  const ri=e.target.closest('[data-rename]');
+  if(ri){
+    const[line,id,field]=ri.dataset.rename.split(':');
+    const r=posted[line]?.find(x=>String(x.id)===String(id));
+    if(!r)return;
+    const oldShip=r.ship, oldArc=r.arc, oldKey=arcKey(oldShip,oldArc);
+    const newVal=ri.value.trim();
+    const newShip=field==='ship'?newVal:oldShip;
+    const newArc =field==='arc' ?newVal:oldArc;
+    const newKey=arcKey(newShip,newArc);
+    if(newKey===oldKey){renderPosted();return;}  // no real change (or only whitespace)
+    if(!newShip){ri.value=oldShip;return;}        // don't allow blank shipment
+    // 1) update every posted row that was this same ARC (all lines)
+    [1,2,3].forEach(L=>(posted[L]||[]).forEach(x=>{
+      if(arcKey(x.ship,x.arc)===oldKey){x.ship=newShip;x.arc=newArc;}
+    }));
+    void db.renamePostedArc(oldShip,oldArc,newShip,newArc);
+    // 2) update any completed records for this ARC (in case some lines done, some not)
+    const renamedCompleted: typeof completed = [];
+    completed.forEach(c=>{ if(arcKey(c.ship,c.arc)===oldKey){c.ship=newShip;c.arc=newArc;c.arcK=newKey;renamedCompleted.push(c);} });
+    if(renamedCompleted.length)void db.renameCompletedArc(oldShip,oldArc,newShip,newArc,newKey);
+    // 3) migrate pallet count (merge onto new key if one already exists)
+    if(arcPallets[oldKey]!=null){
+      const merged=(arcPallets[newKey]||0)+arcPallets[oldKey];
+      arcPallets[newKey]=merged;
+      if(newKey!==oldKey){
+        delete arcPallets[oldKey];
+        void db.deleteArcPalletsByKey(oldKey);
+      }
+      void db.setArcPalletsCount(newKey,merged);
+    }
+    // 4) migrate truck assignments — bulk update events that had the old key
+    const eventsTouched: typeof events = [];
+    events.forEach(ev=>{
+      if(Array.isArray(ev.truckArcs)&&ev.truckArcs.includes(oldKey)){
+        ev.truckArcs=ev.truckArcs.map(k=>k===oldKey?newKey:k);
+        ev.truckArcs=[...new Set(ev.truckArcs)];  // dedupe in case of merge
+        eventsTouched.push(ev);
+      }
+    });
+    if(eventsTouched.length)void db.upsertEvents(eventsTouched);
+    renderAll();
+    return;
+  }
+});
+
+// ===== Drag-to-reorder within a line (admin only) =====
+function enableHandleDrag(){
+  $$('.prow .drag-h').forEach(h=>{
+    h.onmousedown=()=>{const tr=h.closest('.prow');if(tr)tr.setAttribute('draggable','true');};
+    h.onmouseup=()=>{const tr=h.closest('.prow');if(tr)tr.setAttribute('draggable','false');};
+  });
+}
+$('#postedTbl').addEventListener('dragstart',e=>{
+  const tr=e.target.closest('.prow');if(!tr||role!=='admin')return;
+  dragActive=true;dragLine=tr.dataset.line;dragId=tr.dataset.id;
+  tr.classList.add('dragging');
+  e.dataTransfer.effectAllowed='move';
+});
+$('#postedTbl').addEventListener('dragover',e=>{
+  if(!dragActive)return;
+  const tr=e.target.closest('.prow');
+  if(!tr||tr.dataset.line!==dragLine){e.dataTransfer.dropEffect='none';return;} // same line only
+  e.preventDefault();e.dataTransfer.dropEffect='move';
+  $$('.prow').forEach(r=>r.classList.remove('drop-above','drop-below'));
+  const rect=tr.getBoundingClientRect();
+  const below=(e.clientY-rect.top)>rect.height/2;
+  tr.classList.add(below?'drop-below':'drop-above');
+});
+$('#postedTbl').addEventListener('drop',e=>{
+  if(!dragActive)return;
+  const tr=e.target.closest('.prow');
+  if(!tr||tr.dataset.line!==dragLine){cleanupDrag();return;}
+  e.preventDefault();
+  const arr=posted[dragLine];
+  const from=arr.findIndex(r=>r.id===dragId);
+  let to=arr.findIndex(r=>r.id===tr.dataset.id);
+  if(from<0||to<0||from===to){cleanupDrag();return;}
+  const rect=tr.getBoundingClientRect();
+  const below=(e.clientY-rect.top)>rect.height/2;
+  const[moved]=arr.splice(from,1);
+  to=arr.findIndex(r=>r.id===tr.dataset.id);   // recompute after removal
+  arr.splice(below?to+1:to,0,moved);
+  const lineNum=Number(dragLine) as 1|2|3;
+  void db.setPostedRowOrder(lineNum, arr.map(r=>String(r.id)));
+  cleanupDrag();renderPosted();enableHandleDrag();
+});
+$('#postedTbl').addEventListener('dragend',cleanupDrag);
+function cleanupDrag(){
+  dragActive=false;dragLine=null;dragId=null;
+  $$('.prow').forEach(r=>{r.classList.remove('dragging','drop-above','drop-below');r.setAttribute('draggable','false');});
+}
+
+// ===== Drag-to-reorder manual inbound rows (admin, unfiltered only) =====
+let ibDragId=null;
+function enableInboundDrag(){
+  $$('#inboundTbl .ibrow[data-mid] .drag-h').forEach(h=>{
+    h.onmousedown=()=>{const tr=h.closest('.ibrow');if(tr)tr.setAttribute('draggable','true');};
+    h.onmouseup=()=>{const tr=h.closest('.ibrow');if(tr)tr.setAttribute('draggable','false');};
+  });
+}
+$('#inboundTbl').addEventListener('dragstart',e=>{
+  const tr=e.target.closest('.ibrow[data-mid]');if(!tr||role!=='admin')return;
+  dragActive=true;ibDragId=tr.dataset.mid;tr.classList.add('dragging');
+  e.dataTransfer.effectAllowed='move';
+});
+$('#inboundTbl').addEventListener('dragover',e=>{
+  if(!dragActive||ibDragId===null)return;
+  const tr=e.target.closest('.ibrow[data-mid]');
+  if(!tr){e.dataTransfer.dropEffect='none';return;}            // only drop onto other manual rows
+  e.preventDefault();e.dataTransfer.dropEffect='move';
+  $$('#inboundTbl .ibrow').forEach(r=>r.classList.remove('drop-above','drop-below'));
+  const rect=tr.getBoundingClientRect();
+  const below=(e.clientY-rect.top)>rect.height/2;
+  tr.classList.add(below?'drop-below':'drop-above');
+});
+$('#inboundTbl').addEventListener('drop',e=>{
+  if(!dragActive||ibDragId===null)return;
+  const tr=e.target.closest('.ibrow[data-mid]');
+  if(!tr){cleanupInboundDrag();return;}
+  e.preventDefault();
+  const from=manualInbound.findIndex(m=>String(m.id)===String(ibDragId));
+  let to=manualInbound.findIndex(m=>String(m.id)===String(tr.dataset.mid));
+  if(from<0||to<0||from===to){cleanupInboundDrag();return;}
+  const rect=tr.getBoundingClientRect();
+  const below=(e.clientY-rect.top)>rect.height/2;
+  const[moved]=manualInbound.splice(from,1);
+  to=manualInbound.findIndex(m=>String(m.id)===String(tr.dataset.mid));   // recompute after removal
+  manualInbound.splice(below?to+1:to,0,moved);
+  void db.setManualInboundOrder(manualInbound.map(m=>Number(m.id)));
+  cleanupInboundDrag();renderInbound();
+});
+$('#inboundTbl').addEventListener('dragend',cleanupInboundDrag);
+function cleanupInboundDrag(){
+  dragActive=false;ibDragId=null;
+  $$('#inboundTbl .ibrow').forEach(r=>{r.classList.remove('dragging','drop-above','drop-below');r.setAttribute('draggable','false');});
+}
+function inboundRows(){
+  const cal=events.filter(e=>isInboundType(e.type)).map(e=>({src:'calendar',ship:e.ship,po:e.po||'',l1:e.l1||0,l2:e.l2||0,l3:e.l3||0,pallets:e.pallets,weight:e.weight,date:e.date,evId:e.id,completed:!!e.completed}));
+  const man=manualInbound.map(m=>({src:'manual',ship:m.ship,po:m.po||'',l1:m.l1||0,l2:m.l2||0,l3:m.l3||0,pallets:m.pallets,weight:m.weight,date:null,id:m.id,completed:!!m.completed}));
+  return cal.concat(man);
+}
+function renderInbound(){
+  const srcF=$('#srcFilter').value, q=$('#shipSearch').value.toLowerCase();
+  let rows=inboundRows().filter(r=>(srcF==='all'||r.src===srcF)&&(!q||(r.ship||'').toLowerCase().includes(q)||(r.po||'').toLowerCase().includes(q)));
+  // Sort by calendar date so the list reflects the order work arrives.
+  // Dated (calendar) rows come first in chronological order; undated (manual) rows fall to the
+  // bottom, where their manual drag order is preserved by the stable sort.
+  rows=rows.slice().sort((a,b)=>{
+    if(a.date&&b.date)return a.date<b.date?-1:a.date>b.date?1:0;
+    if(a.date&&!b.date)return -1;
+    if(!a.date&&b.date)return 1;
+    return 0;
+  });
+  const active=rows.filter(r=>!r.completed);
+  const tot=active.reduce((a,r)=>({l1:a.l1+r.l1,l2:a.l2+r.l2,l3:a.l3+r.l3}),{l1:0,l2:0,l3:0});
+  const wip=rows.filter(r=>r.completed).reduce((a,r)=>({l1:a.l1+r.l1,l2:a.l2+r.l2,l3:a.l3+r.l3}),{l1:0,l2:0,l3:0});
+  const wipTotal=wip.l1+wip.l2+wip.l3;
+  $('#inboundMetrics').innerHTML=`
+    <div class="metric"><div class="lbl">L1 pending hours</div><div class="val">${fmtNum(tot.l1)}</div></div>
+    <div class="metric"><div class="lbl">L2 pending hours</div><div class="val">${fmtNum(tot.l2)}</div></div>
+    <div class="metric"><div class="lbl">L3 pending hours</div><div class="val">${fmtNum(tot.l3)}</div></div>`;
+  const unfiltered=(srcF==='all'&&!q);
+  let html='<thead><tr><th class="admin-only" style="width:42px">Done</th><th>Shipment</th><th>Date</th><th>PO#</th><th>Source</th><th class="num">L1</th><th class="num">L2</th><th class="num">L3</th><th class="num">Pallets</th><th class="num">Weight</th><th class="admin-only"></th></tr></thead><tbody>';
+  rows.forEach(r=>{
+    const idKey=r.src==='calendar'?('cal:'+r.evId):('man:'+r.id);
+    const canDrag=(r.src==='manual'&&unfiltered);
+    html+=`<tr class="ibrow ${r.completed?'ib-done':''}" ${canDrag?`data-mid="${r.id}"`:''}>
+      <td class="admin-only" style="text-align:center"><input type="checkbox" data-chk="${idKey}" ${r.completed?'checked':''} title="Working — exclude from pending"></td>
+      <td>${canDrag?'<span class="drag-h admin-only" title="Drag to reorder manual rows">⠿</span>':''}${r.ship||''}</td>
+      <td style="white-space:nowrap">${r.date?new Date(r.date+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'}):'<span style="color:var(--txt3)">—</span>'}</td>
+      <td>${r.po||'<span style="color:var(--txt3)">—</span>'}</td>
+      <td><span class="tag ${r.src==='calendar'?'cal':'man'}">${r.src}</span></td>
+      <td class="num">${fmtNum(r.l1)}</td><td class="num">${fmtNum(r.l2)}</td><td class="num">${fmtNum(r.l3)}</td>
+      <td class="num">${r.pallets??''}</td><td class="num">${r.weight?r.weight.toLocaleString():''}</td>
+      <td class="admin-only" style="text-align:right;white-space:nowrap">
+        ${r.src==='manual'?`<button class="icon" data-sched="${r.id}" title="Schedule onto calendar" style="color:var(--ob-sched)">📅</button>`:''}
+        <button class="icon" data-edit="${idKey}" title="Edit" style="color:var(--txt2)">✎</button>
+        <button class="icon" data-del="${idKey}" title="Delete shipment">✕</button></td></tr>`;
+  });
+  html+=`<tr class="total-row"><td class="admin-only"></td><td colspan="4">Pending total (${active.length} of ${rows.length} rows)${wipTotal>0?` · ${fmtNum(wipTotal)} hrs in progress`:''}</td><td class="num">${fmtNum(tot.l1)}</td><td class="num">${fmtNum(tot.l2)}</td><td class="num">${fmtNum(tot.l3)}</td><td colspan="2" class="admin-only"></td><td></td></tr></tbody>`;
+  $('#inboundTbl').innerHTML=html;
+  if(typeof enableInboundDrag==='function')enableInboundDrag();
+}
+$('#inboundTbl').addEventListener('click',e=>{
+  if(role!=='admin')return;
+  const chk=e.target.closest('[data-chk]');
+  if(chk){
+    const[kind,idRaw]=chk.dataset.chk.split(':');
+    if(kind==='cal'){const ev=events.find(x=>String(x.id)===idRaw);if(ev){ev.completed=chk.checked;void db.upsertEvent(ev);}}
+    else{const m=manualInbound.find(x=>String(x.id)===idRaw);if(m){m.completed=chk.checked;void db.upsertManualInbound(m, manualInbound.indexOf(m));}}
+    renderInbound();
+    return;
+  }
+  const schedBtn=e.target.closest('[data-sched]');
+  if(schedBtn){openEventFromManual(schedBtn.dataset.sched);return;}
+  const editBtn=e.target.closest('[data-edit]');
+  if(editBtn){
+    const[kind,idRaw]=editBtn.dataset.edit.split(':');
+    if(kind==='cal'){openEvent(+idRaw);}        // reuse calendar event modal
+    else{openManualInbound(idRaw);}              // manual edit modal
+    return;
+  }
+  const b=e.target.closest('[data-del]');if(!b)return;
+  const[kind,idRaw]=b.dataset.del.split(':');
+  if(kind==='man'){
+    void db.deleteManualInbound(Number(idRaw));
+    manualInbound=manualInbound.filter(m=>String(m.id)!==idRaw);
+    renderInbound();
+  }else{
+    const ev=events.find(e=>String(e.id)===idRaw);
+    const name=ev&&ev.ship?ev.ship:'this shipment';
+    if(confirm(`"${name}" is a calendar event. Deleting it here will also remove it from the calendar. Continue?`)){
+      void db.deleteEvent(Number(idRaw));
+      events=events.filter(e=>String(e.id)!==idRaw);
+      renderAll();
+    }
+  }
+});
+$('#srcFilter').addEventListener('change',renderInbound);
+$('#shipSearch').addEventListener('input',renderInbound);
+let editingManualId=null;
+function openManualInbound(id){
+  editingManualId=id?String(id):null;
+  const m=id?manualInbound.find(x=>String(x.id)===String(id)):null;
+  $('#inOverlay').querySelector('h3').textContent=m?'Edit inbound row':'Add manual inbound row';
+  $('#inShip').value=m?(m.ship||''):'';
+  $('#inPO').value=m?(m.po||''):'';
+  $('#inL1').value=m?fmtNum(m.l1):'';$('#inL2').value=m?fmtNum(m.l2):'';$('#inL3').value=m?fmtNum(m.l3):'';
+  $('#inPallets').value=m&&m.pallets!=null?m.pallets:'';
+  $('#inWeight').value=m&&m.weight!=null?m.weight:'';
+  $('#inOverlay').classList.add('on');
+}
+$('#addInboundBtn').onclick=()=>openManualInbound(null);
+$('#inCancel').onclick=()=>$('#inOverlay').classList.remove('on');
+$('#inSave').onclick=()=>{
+  const num=v=>v===''?null:parseFloat(v);
+  const data={ship:$('#inShip').value.trim(),po:$('#inPO').value.trim(),l1:num($('#inL1').value)||0,l2:num($('#inL2').value)||0,l3:num($('#inL3').value)||0,pallets:num($('#inPallets').value),weight:num($('#inWeight').value)};
+  let saved;
+  if(editingManualId){const m=manualInbound.find(m=>String(m.id)===editingManualId); if(m){Object.assign(m,data); saved=m;}}
+  else{saved={id:Date.now(),...data}; manualInbound.push(saved);}
+  if(saved)void db.upsertManualInbound(saved, manualInbound.indexOf(saved));
+  editingManualId=null;
+  ['#inShip','#inPO','#inL1','#inL2','#inL3','#inPallets','#inWeight'].forEach(s=>$(s).value='');
+  $('#inOverlay').classList.remove('on');renderInbound();
+};
+
+// ===== Completed =====
+function renderCompleted(){
+  let html='<thead><tr><th>Shipment</th><th>ARC</th><th class="num">Pallets</th><th>Completed at</th><th>Shipped out</th><th class="admin-only"></th></tr></thead><tbody>';
+  if(!completed.length)html+='<tr><td colspan="6" style="color:var(--txt3)">No completed ARCs yet. Mark all of an ARC\'s lines done in the Posted tab.</td></tr>';
+  completed.slice().reverse().forEach((c,ri)=>{
+    const idx=completed.length-1-ri;  // real index into completed[]
+    const pal=getArcPallets(c.ship,c.arc);
+    const onTruck=assignedToTruck(c.ship,c.arc);  // committed to an outbound event?
+    const shipNote=c.shipped&&c.shippedAt?` <span style="color:var(--txt3);font-size:10.5px">${c.shippedAt}</span>`:'';
+    const truckNote=onTruck?` <span style="color:var(--ob-sched);font-size:10.5px">on ${onTruck}</span>`:'';
+    const palCell=`<span class="viewer-only">${fmtNum(pal)}</span><input class="admin-only hrs-edit" type="number" step="0.01" min="0" data-cpal="${arcKey(c.ship,c.arc)}" value="${fmtNum(pal)}" style="width:72px;padding:4px 6px;text-align:right" title="Actual finished pallet count (replaces the estimate everywhere)">`;
+    html+=`<tr class="${c.shipped?'ib-done':''}"><td>${c.ship}</td><td>${c.arc}</td><td class="num">${palCell}</td><td style="color:var(--txt2)">${c.completedAt}</td>
+      <td style="text-align:center"><input type="checkbox" data-shipped="${idx}" ${c.shipped?'checked':''} title="Mark shipped — removes pallets from floor count">${shipNote}${truckNote}</td>
+      <td class="admin-only" style="text-align:right;white-space:nowrap">${(!c.shipped&&!onTruck&&Array.isArray(c.rows)&&c.rows.length)?`<button class="icon" data-undoc="${idx}" title="Undo complete — send this ARC back to Posted hours" style="color:var(--ok);margin-right:4px">↩</button>`:''}<button class="icon" data-delc="${idx}" title="Delete this completed record (testing / fix mistakes)" style="color:var(--danger)${armedDel===idx?';font-weight:700;font-size:11px':''}">${armedDel===idx?'click again ✕':'✕'}</button></td></tr>`;
+  });
+  html+='</tbody>';$('#completedTbl').innerHTML=html;
+}
+let armedDel=null;  // idx of the completed row armed for deletion
+$('#completedTbl').addEventListener('click',e=>{
+  if(role!=='admin')return;
+  // Undo complete: rebuild the ARC's line rows back into Posted hours and drop the completed record.
+  const undo=e.target.closest('[data-undoc]');
+  if(undo){
+    const ci=+undo.dataset.undoc;
+    const c=completed[ci];
+    if(!c||!Array.isArray(c.rows))return;
+    if(c.shipped||assignedToTruck(c.ship,c.arc))return;  // safety: don't undo shipped/committed
+    c.rows.forEach(row=>{
+      posted[row.line]=posted[row.line]||[];
+      const rebuilt={id:row.id,ship:row.ship,arc:row.arc,hrs:row.hrs};
+      posted[row.line].push(rebuilt);
+      void db.upsertPostedRow(Number(row.line) as 1|2|3, rebuilt, posted[row.line].length-1);
+    });
+    if(c._dbId!=null)void db.deleteCompleted(c._dbId);
+    completed.splice(ci,1);
+    armedDel=null;
+    renderAll();
+    return;
+  }
+  const del=e.target.closest('[data-delc]');
+  if(!del)return;
+  const i=+del.dataset.delc;
+  const c=completed[i];
+  if(!c)return;
+  if(armedDel!==i){
+    armedDel=i;
+    renderCompleted();
+    return;
+  }
+  const k=arcKey(c.ship,c.arc);
+  if(c._dbId!=null)void db.deleteCompleted(c._dbId);
+  if(arcPallets[k]!=null)void db.deleteArcPalletsByKey(k);
+  completed.splice(i,1);
+  delete arcPallets[k];
+  armedDel=null;
+  renderAll();
+});
+$('#completedTbl').addEventListener('change',e=>{
+  if(role!=='admin')return;
+  const cpal=e.target.closest('[data-cpal]');
+  if(cpal){
+    const k=cpal.dataset.cpal;
+    const v=parseFloat(cpal.value);
+    if(isNaN(v)||v<0){cpal.value=fmtNum(arcPallets[k]||0);return;}  // reject bad input
+    arcPallets[k]=v;   // real finished count replaces the estimate everywhere (dock, trucks, projection)
+    void db.setArcPalletsCount(k,v);
+    renderAll();
+    return;
+  }
+  const chk=e.target.closest('[data-shipped]');
+  if(chk){
+    const i=+chk.dataset.shipped;
+    if(completed[i]){
+      completed[i].shipped=chk.checked;
+      completed[i].shippedAt=chk.checked?getNow().toLocaleString():null;
+      if(completed[i]._dbId!=null)void db.updateCompletedShipped(completed[i]._dbId, completed[i].shipped, completed[i].shippedAt ?? null);
+      renderAll();
+    }
+  }
+});
+
+
+const LS_KEY='arcOpsPrototypeV1'; // retained as a no-op constant; persistence is via db.ts
+const LS_BACKUP_KEY='arcOpsLastGoodBackup';
+const LS_BACKUP_TS_KEY='arcOpsLastGoodBackupStamp';
+function backupToLocalStorage(){
+  if(!db.isReadyToWrite())return;
+  const state={events,manualInbound,posted,completed,arcPallets,queueCount,queueUpdated,dockPallets,dockUpdated};
+  const ts=new Date().toISOString();
+  try{
+    localStorage.setItem(LS_BACKUP_KEY,JSON.stringify({version:2,exportedAt:ts,...state}));
+    localStorage.setItem(LS_BACKUP_TS_KEY,ts);
+  }catch(e){/* quota or private-mode — ignore */}
+}
+// persist() is now a NO-OP for DB writes. Multi-user safety requires surgical (per-row) writes
+// instead of full-state saves. Each mutation handler now calls the appropriate db.xxx surgical
+// function. persist() is retained only as a localStorage backup hook for legacy call sites; the
+// full-state push only happens in Import / Reset / Auto-restore via db.saveAll / db.resetAll.
+function persist(){ backupToLocalStorage(); dataUpdatedAt = new Date().toISOString(); }
+// Mirror state to localStorage whenever ANY surgical write fires (db dispatches this event).
+if(typeof window!=='undefined'){
+  window.addEventListener('arc-ops-state-changed',()=>{ backupToLocalStorage(); dataUpdatedAt = new Date().toISOString(); });
+}
+async function loadPersisted(){
+  try{
+    const d = await db.loadAll();
+    if(Array.isArray(d.events))events=d.events;
+    if(Array.isArray(d.manualInbound))manualInbound=d.manualInbound;
+    if(d.posted&&d.posted[1])posted=d.posted;
+    if(Array.isArray(d.completed))completed=d.completed;
+    if(d.arcPallets&&typeof d.arcPallets==='object')arcPallets=d.arcPallets;
+    if(typeof d.queueCount==='number')queueCount=d.queueCount;
+    if(d.queueUpdated)queueUpdated=d.queueUpdated;
+    if(typeof d.dockPallets==='number')dockPallets=d.dockPallets;
+    if(d.dockUpdated)dockUpdated=d.dockUpdated;
+    if(d.dataUpdatedAt)dataUpdatedAt=d.dataUpdatedAt;
+  }catch(e){
+    // eslint-disable-next-line no-console
+    console.error('loadPersisted failed', e);
+  }
+}
+function renderAll(){
+  $('#app').classList.toggle('admin',role==='admin');
+  syncBidMarker();  // recompute the single auto bid marker before drawing anything
+  renderCal();renderDockSummary();renderPosted();renderArcPallets();renderInbound();renderCompleted();
+  // persist() no longer fires on every render — multi-user safety requires surgical writes
+  // from each mutation handler instead of full-state pushes. backupToLocalStorage hooks into
+  // the 'arc-ops-state-changed' event dispatched by every db.xxx surgical write.
+}
+// ===== Build stamp + diagnostic counter =====
+// Bump BUILD_VERSION every deploy so we can tell at a glance whether a client is on the
+// latest JS. Visible in the header next to "ARC Ops". If you don't see this version,
+// you're on cached old JS — hard-refresh.
+const BUILD_VERSION = '2026-06-18-v9-no-realtime';
+let _refreshCallCount = 0;
+let _lastRefreshLog = Date.now();
+function bumpRefreshCounter(){
+  _refreshCallCount++;
+  // Every 30 calls or every 30s, dump rate to console so we can spot a refresh storm.
+  if(_refreshCallCount % 30 === 0 || (Date.now() - _lastRefreshLog) > 30000){
+    // eslint-disable-next-line no-console
+    console.log(`[ARC OPS] refreshFromDb call rate: ${_refreshCallCount} calls so far (build ${BUILD_VERSION})`);
+    _lastRefreshLog = Date.now();
+  }
+}
+
+// ===== Boot sequence (async — awaits the Supabase load before rendering) =====
+(async () => {
+  // Show build version in the header so users can confirm they're on the latest code.
+  const stampEl=$('#buildStamp');
+  if(stampEl)stampEl.textContent=`build ${BUILD_VERSION}`;
+  await loadPersisted();
+  tickClock();
+  renderAll();
+  // ===== Focus-poll sync: pick up writes from other devices =====
+  async function refreshFromDb(){
+    bumpRefreshCounter();
+    if(isTypingPosted()||dragActive)return;
+    if(db.isSyncBusy())return;  // a local save is debounced/in-flight/just-finished — don't stomp it
+    try{
+      const incoming = await db.loadAll();
+      if(!incoming.dataUpdatedAt)return;
+      if(incoming.dataUpdatedAt <= dataUpdatedAt)return;
+      events = incoming.events;
+      manualInbound = incoming.manualInbound;
+      posted = incoming.posted;
+      completed = incoming.completed;
+      arcPallets = incoming.arcPallets;
+      queueCount = incoming.queueCount;
+      queueUpdated = incoming.queueUpdated;
+      dockPallets = incoming.dockPallets;
+      dockUpdated = incoming.dockUpdated;
+      dataUpdatedAt = incoming.dataUpdatedAt;
+      renderAll();
+    }catch(e){
+      // eslint-disable-next-line no-console
+      console.error('refreshFromDb failed', e);
+    }
+  }
+  window.addEventListener('focus', refreshFromDb);
+  setInterval(refreshFromDb, 10000);  // 10s poll — was the source of multi-user sync issues before realtime
+
+  // Realtime is DISABLED for now — every surgical write fires a notification including our own
+  // writes, causing positive-feedback loops under burst load (multiple rapid edits → many
+  // refreshes piling up → browser hits ERR_INSUFFICIENT_RESOURCES → cascade of failures).
+  // 10s focus poll is enough for multi-user collab and far less expensive.
+  // Uncomment to re-enable after we've validated burst behavior in isolation.
+  // let _refreshTimer: ReturnType<typeof setTimeout> | null = null;
+  // let _refreshInFlight = false;
+  // const debouncedRefresh = ()=>{
+  //   if(_refreshInFlight){ return; }
+  //   if(_refreshTimer)return;
+  //   _refreshTimer = setTimeout(async ()=>{
+  //     _refreshTimer = null;
+  //     _refreshInFlight = true;
+  //     try{ await refreshFromDb(); } finally { _refreshInFlight = false; }
+  //   }, 2000);
+  // };
+  // try{ db.subscribeToChanges(debouncedRefresh); }catch(e){ /* ignore */ }
+})();
+$('#resetBtn').onclick=async ()=>{
+  if(confirm('Clear all saved data and reload the original demo data? This cannot be undone.')){
+    try{ await db.resetAll(); }catch(e){}
+    location.reload();
+  }
+};
+// ===== Print views =====
+function eventPrintLine(e){
+  const isIB=isInboundType(e.type);
+  const cat=TYPE_LABEL[e.type]||(e._bid?'Submit Bid Package':'Event');
+  const name=e.ship||'';
+  const bits=[];
+  if(isIB){
+    if(e.type!=='shipment'&&e.po)bits.push('PO '+e.po);
+    const hrs=[e.l1,e.l2,e.l3].map(x=>x||0);
+    if(hrs.some(x=>x))bits.push(`L1/L2/L3 ${fmtNum(hrs[0])}/${fmtNum(hrs[1])}/${fmtNum(hrs[2])}h`);
+    if(e.pallets!=null)bits.push(fmtNum(e.pallets)+' pal');
+  } else if(!e._bid){
+    const tp=truckPalletTotal(e); if(tp!=null)bits.push(fmtNum(tp)+' pal');
+    if(e.bol)bits.push('BOL '+e.bol);
+    if(Array.isArray(e.truckArcs)&&e.truckArcs.length){
+      const ready=e.truckArcs.filter(k=>completed.some(c=>arcKey(c.ship,c.arc)===k)).length;
+      bits.push(`${ready}/${e.truckArcs.length} ARCs ready`);
+    }
+    if(e.shipped)bits.push('SHIPPED'+(e.shippedAt?' '+e.shippedAt:''));
+  }
+  const detail=bits.length?` — ${bits.join(' · ')}`:'';
+  return `<div class="pl"><span class="dot" style="background:${e._bid?'var(--bid)':`var(${({inbound:'--inbound',ib_tent:'--ib-tent',ob_tent:'--ob-tent',ob_sched:'--ob-sched',shipment:'--shipment'})[e.type]||'--txt2'})`}"></span><b>${cat}:</b> ${name}${detail}</div>`;
+}
+function openPrint(title,bodyHtml){
+  const css=`<style>
+    body{font-family:-apple-system,Segoe UI,Roboto,sans-serif;color:#111;margin:24px;}
+    h1{font-size:18px;margin:0 0 2px} .sub{color:#666;font-size:12px;margin-bottom:16px}
+    .day{margin-bottom:14px;break-inside:avoid} .day h2{font-size:13px;margin:0 0 4px;padding-bottom:3px;border-bottom:1px solid #ccc}
+    .pl{font-size:12px;padding:3px 0;display:flex;align-items:center;gap:7px}
+    .dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:0 0 auto}
+    .none{color:#999;font-size:11px;font-style:italic}
+    :root{--inbound:#dc2626;--ib-tent:#06b6d4;--ob-tent:#8d7b68;--ob-sched:#2563eb;--bid:#9333ea;--shipment:#16a34a;--txt2:#666}
+    table{border-collapse:collapse;width:100%} td{border:1px solid #ddd;vertical-align:top;padding:5px;width:14.28%;height:90px;font-size:10px}
+    .dn{font-weight:700;font-size:11px;margin-bottom:3px} .me{margin:2px 0;padding-left:8px;position:relative}
+    .me::before{content:"";position:absolute;left:0;top:4px;width:5px;height:5px;border-radius:50%}
+    @media print{button{display:none}}
+  </style>`;
+  const w=window.open('','_blank');
+  if(!w){alert('Pop-up blocked — allow pop-ups to print.');return;}
+  w.document.write(`<!doctype html><html><head><title>${title}</title>${css}</head><body><h1>ARC Ops — ${title}</h1><div class="sub">Generated ${new Date().toLocaleString()}</div>${bodyHtml}<button onclick="window.print()" style="margin-top:16px;padding:8px 16px">Print</button></body></html>`);
+  w.document.close();
+}
+function printWeek(){
+  const start=getNow(); start.setHours(0,0,0,0);
+  let body='';
+  for(let i=0;i<7;i++){
+    const day=new Date(start); day.setDate(start.getDate()+i);
+    const dayEvents=events.filter(e=>e.date===iso(day)).slice().sort((a,b)=>evRankFor(a)-evRankFor(b));
+    const hdr=day.toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric'});
+    body+=`<div class="day"><h2>${hdr}</h2>${dayEvents.length?dayEvents.map(eventPrintLine).join(''):'<div class="none">No events</div>'}</div>`;
+  }
+  openPrint(`Week of ${start.toLocaleDateString('en-US',{month:'short',day:'numeric'})}`,body);
+}
+function printMonth(){
+  const y=calRef.getFullYear(), m=calRef.getMonth();
+  const first=new Date(y,m,1), startDow=first.getDay(), days=new Date(y,m+1,0).getDate();
+  let cells='';
+  for(let i=0;i<startDow;i++)cells+='<td></td>';
+  for(let dnum=1;dnum<=days;dnum++){
+    const day=new Date(y,m,dnum);
+    const de=events.filter(e=>e.date===iso(day)).slice().sort((a,b)=>evRankFor(a)-evRankFor(b));
+    const evHtml=de.map(e=>{
+      const color=e._bid?'var(--bid)':`var(${({inbound:'--inbound',ib_tent:'--ib-tent',ob_tent:'--ob-tent',ob_sched:'--ob-sched',shipment:'--shipment'})[e.type]||'--txt2'})`;
+      const lbl=(isInboundType(e.type)&&e.type!=='shipment')?((e.po&&e.po.trim())||e.ship):(e.ship||TYPE_LABEL[e.type]);
+      return `<div class="me"><span style="position:absolute;left:0;top:4px;width:5px;height:5px;border-radius:50%;background:${color}"></span>${(!isInboundType(e.type)&&e.shipped)?'✓ ':''}${lbl||''}</div>`;
+    }).join('');
+    cells+=`<td><div class="dn">${dnum}</div>${evHtml}</td>`;
+    if((startDow+dnum)%7===0)cells+='</tr><tr>';
+  }
+  const monthName=first.toLocaleDateString('en-US',{month:'long',year:'numeric'});
+  const body=`<table><tr><th>Sun</th><th>Mon</th><th>Tue</th><th>Wed</th><th>Thu</th><th>Fri</th><th>Sat</th></tr><tr>${cells}</tr></table>`;
+  openPrint(monthName,body);
+}
+$('#printWeekBtn').onclick=printWeek;
+$('#printMonthBtn').onclick=printMonth;
+
+$('#exportBtn').onclick=()=>{
+  const payload={version:2,exportedAt:new Date().toISOString(),events,manualInbound,posted,completed,arcPallets,queueCount,queueUpdated,dockPallets,dockUpdated};
+  const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a');
+  const stamp=new Date().toISOString().slice(0,16).replace(/[:T]/g,'-');
+  a.href=url;a.download=`arc-ops-backup_${stamp}.json`;
+  document.body.appendChild(a);a.click();a.remove();
+  URL.revokeObjectURL(url);
+};
+$('#importBtn').onclick=()=>$('#importFile').click();
+// ===== Server-side snapshots: time-travel restore =====
+$('#snapshotsBtn').onclick=async ()=>{
+  $('#snapList').innerHTML='Loading…';
+  $('#snapOverlay').classList.add('on');
+  let snaps;
+  try{snaps=await db.listSnapshots(50);}catch(e){$('#snapList').innerHTML='<div style="color:var(--danger)">Failed to load snapshots: '+(e&&e.message||e)+'</div>';return;}
+  if(!snaps.length){$('#snapList').innerHTML='<div style="color:var(--txt3);padding:14px;text-align:center">No snapshots yet. The first server snapshot fires within 30 minutes of deployment.</div>';return;}
+  $('#snapList').innerHTML=snaps.map(s=>{
+    const d=new Date(s.created_at);
+    const when=d.toLocaleString('en-US',{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+    const ago=Math.round((Date.now()-d.getTime())/60000);
+    const agoTxt=ago<60?`${ago} min ago`:ago<1440?`${Math.round(ago/60)} h ago`:`${Math.round(ago/1440)} d ago`;
+    return `<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 10px;border-bottom:0.5px solid var(--line)">
+      <div>
+        <div style="font-weight:500;font-size:13px">${when}</div>
+        <div style="font-size:11px;color:var(--txt3)">${agoTxt} · ${s.counts.events} events · ${s.counts.posted} posted · ${s.counts.completed} completed · ${s.counts.arc_pallets} pallets · ${s.counts.manual} manual</div>
+      </div>
+      <button class="act" data-snap-id="${s.id}" style="font-size:11px;padding:5px 11px;background:var(--accent);border-color:var(--accent);color:#fff">Restore</button>
+    </div>`;
+  }).join('');
+};
+$('#snapClose').onclick=()=>$('#snapOverlay').classList.remove('on');
+$('#snapList').addEventListener('click',async e=>{
+  const btn=e.target.closest('[data-snap-id]'); if(!btn)return;
+  const id=Number(btn.dataset.snapId);
+  if(!confirm(`Restore the WHOLE app from this snapshot?\n\nThis REPLACES current data with whatever was in the snapshot. Other open browsers will sync to the restored state within a second.\n\nClick OK to proceed.`))return;
+  btn.textContent='Restoring…'; btn.disabled=true;
+  try{
+    await db.restoreFromSnapshot(id);
+    alert('Restored. The page will reload to load the snapshot data.');
+    location.reload();
+  }catch(err){alert('Restore failed: '+(err&&err.message||err)); btn.textContent='Restore'; btn.disabled=false;}
+});
+
+// Auto-restore: pull the last good snapshot mirrored to localStorage by persist().
+// Doesn't depend on a file — useful if a stale tab or bad import wipes Supabase.
+$('#autoRestoreBtn').onclick=async ()=>{
+  let raw;
+  try{raw=localStorage.getItem(LS_BACKUP_KEY);}catch(e){raw=null;}
+  if(!raw){alert('No auto-saved snapshot found in this browser yet. Auto-backup happens every time you make a change.');return;}
+  let d;
+  try{d=JSON.parse(raw);}catch(err){alert('Auto-backup is corrupt — cannot restore.');return;}
+  const stamp=localStorage.getItem(LS_BACKUP_TS_KEY)||'unknown';
+  const cnt={events:(d.events||[]).length,posted:((d.posted&&d.posted[1])?d.posted[1].length:0)+((d.posted&&d.posted[2])?d.posted[2].length:0)+((d.posted&&d.posted[3])?d.posted[3].length:0),completed:(d.completed||[]).length,arcPallets:Object.keys(d.arcPallets||{}).length};
+  if(!confirm(`Restore from this browser's auto-saved snapshot?\n\nSnapshot taken: ${stamp}\nContents: ${cnt.events} events · ${cnt.posted} posted rows · ${cnt.completed} completed ARCs · ${cnt.arcPallets} ARC pallet entries\n\nThis will REPLACE everything currently in the live database.`))return;
+  events=d.events||[];
+  manualInbound=Array.isArray(d.manualInbound)?d.manualInbound:[];
+  posted=d.posted||{1:[],2:[],3:[]};
+  completed=Array.isArray(d.completed)?d.completed:[];
+  arcPallets=(d.arcPallets&&typeof d.arcPallets==='object')?d.arcPallets:{};
+  if(typeof d.queueCount==='number')queueCount=d.queueCount;
+  if(d.queueUpdated)queueUpdated=d.queueUpdated;
+  if(typeof d.dockPallets==='number')dockPallets=d.dockPallets;
+  if(d.dockUpdated)dockUpdated=d.dockUpdated;
+  renderAll();
+  await db.flushSaves();
+  alert('Auto-restore complete.');
+};
+$('#importFile').onchange=e=>{
+  const file=e.target.files[0];if(!file)return;
+  const reader=new FileReader();
+  reader.onload=()=>{
+    let d;
+    try{d=JSON.parse(reader.result);}catch(err){alert('That file is not valid JSON — import cancelled.');e.target.value='';return;}
+    if(!d||!Array.isArray(d.events)||!d.posted||!d.posted[1]){
+      alert('This does not look like an ARC Ops backup file — import cancelled. Nothing was changed.');e.target.value='';return;
+    }
+    // Safety: refuse "empty" imports that would wipe non-empty current data unless user explicitly confirms.
+    const incomingCounts={
+      events: Array.isArray(d.events)?d.events.length:0,
+      posted: ((d.posted&&d.posted[1])?d.posted[1].length:0)
+             +((d.posted&&d.posted[2])?d.posted[2].length:0)
+             +((d.posted&&d.posted[3])?d.posted[3].length:0),
+      completed: Array.isArray(d.completed)?d.completed.length:0,
+    };
+    const currentCounts={
+      events: events.length,
+      posted: (posted[1]?.length||0)+(posted[2]?.length||0)+(posted[3]?.length||0),
+      completed: completed.length,
+    };
+    const incomingEmpty = incomingCounts.events===0 && incomingCounts.posted===0 && incomingCounts.completed===0;
+    const currentNonEmpty = currentCounts.events>0 || currentCounts.posted>0 || currentCounts.completed>0;
+    if(incomingEmpty && currentNonEmpty){
+      if(!confirm(`⚠ This backup file is EMPTY (0 events, 0 posted rows, 0 completed ARCs).\n\nImporting it will WIPE your current data:\n  • ${currentCounts.events} events\n  • ${currentCounts.posted} posted rows\n  • ${currentCounts.completed} completed ARCs\n\nClick OK only if you really want to wipe everything.`)){e.target.value='';return;}
+    }
+    if(!confirm('Replace ALL current data with the contents of this file? Your current data will be overwritten (export first if you want to keep it).')){e.target.value='';return;}
+    events=d.events;
+    manualInbound=Array.isArray(d.manualInbound)?d.manualInbound:[];
+    posted=d.posted;
+    completed=Array.isArray(d.completed)?d.completed:[];
+    arcPallets=(d.arcPallets&&typeof d.arcPallets==='object')?d.arcPallets:{};
+    if(typeof d.queueCount==='number')queueCount=d.queueCount;
+    if(d.queueUpdated)queueUpdated=d.queueUpdated;
+    if(typeof d.dockPallets==='number')dockPallets=d.dockPallets;
+    if(d.dockUpdated)dockUpdated=d.dockUpdated;
+    e.target.value='';
+    renderAll();
+    // Force the restored state to disk RIGHT NOW — don't wait for the debounce
+    // timer (which could be paused by the alert() below or out-raced by a refresh).
+    db.flushSaves().then(()=>alert('Import complete.'));
+  };
+  reader.readAsText(file);
+};
+
+}

@@ -1,5 +1,10 @@
-node_modules/
-.next/
-.env
+node_modules
+.next
+out
 .env.local
-*.log
+.env*.local
+*.tsbuildinfo
+.DS_Store
+coverage
+.vercel
+tasks/

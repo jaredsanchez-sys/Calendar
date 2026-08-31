@@ -1,0 +1,1889 @@
+{
+  "version": 2,
+  "exportedAt": "2026-06-24T22:50:08.320Z",
+  "events": [
+    {
+      "id": 1782146587612,
+      "type": "ob_sched",
+      "date": "2026-06-24",
+      "ship": "T2",
+      "pallets": 29.5,
+      "bol": "",
+      "truckArcs": [
+        "Hawkeye|ORF2",
+        "Torch|ORF2",
+        "Quicksilver|AVP1"
+      ],
+      "shipped": true,
+      "notes": "Morning Pickup"
+    },
+    {
+      "id": 1782146720191,
+      "type": "ob_sched",
+      "date": "2026-06-25",
+      "ship": "T3",
+      "pallets": 24.72,
+      "bol": "",
+      "truckArcs": [
+        "Scorpion|ABE8",
+        "Magneto|ABE8",
+        "Hawkeye|SWF2"
+      ],
+      "notes": "Morning Pickup"
+    },
+    {
+      "id": 1782146814635,
+      "type": "ob_tent",
+      "date": "2026-06-30",
+      "ship": "T6",
+      "pallets": 16.78,
+      "bol": "",
+      "truckArcs": [
+        "Magneto|ABQ2",
+        "Hawkeye|FTW1",
+        "Torch|FTW1",
+        "Quicksilver|IAH3"
+      ],
+      "notes": ""
+    },
+    {
+      "id": 1782146747747,
+      "type": "ob_sched",
+      "date": "2026-06-26",
+      "ship": "T4",
+      "pallets": 18.39,
+      "bol": "",
+      "truckArcs": [
+        "Hawkeye|SCK4",
+        "Quicksilver|SMF3",
+        "Torch|MCC1"
+      ],
+      "notes": "Morning Pickup"
+    },
+    {
+      "id": 1782146839359,
+      "type": "ob_tent",
+      "date": "2026-06-30",
+      "ship": "T7",
+      "pallets": 17.59,
+      "bol": "",
+      "truckArcs": [
+        "Hawkeye|HLI2",
+        "Quicksilver|PSC2",
+        "Magneto|VGT2",
+        "Quicksilver|VGT2"
+      ],
+      "notes": ""
+    },
+    {
+      "id": 1781629701798,
+      "type": "inbound",
+      "date": "2026-06-29",
+      "ship": "",
+      "po": "EA 786",
+      "l1": 0,
+      "l2": 5.7,
+      "l3": 7.58
+    },
+    {
+      "id": 1782146778805,
+      "type": "ob_sched",
+      "date": "2026-06-29",
+      "ship": "T5",
+      "pallets": 16.08,
+      "bol": "",
+      "truckArcs": [
+        "Magneto|LAX9",
+        "Magneto|SBD1",
+        "Luna Snow|SBD1"
+      ],
+      "notes": "Morning Pickup"
+    },
+    {
+      "id": 1781629722731,
+      "type": "ib_tent",
+      "date": "2026-06-29",
+      "ship": "",
+      "po": "Illy 788",
+      "l1": 0,
+      "l2": 0,
+      "l3": 15.83
+    },
+    {
+      "id": 1781817454040,
+      "type": "ob_sched",
+      "date": "2026-06-23",
+      "ship": "T1",
+      "pallets": 28.36,
+      "bol": "",
+      "truckArcs": [
+        "Torch|IND9",
+        "Hawkeye|IND9",
+        "Magneto|IND9",
+        "Quicksilver|IND9",
+        "Torch|MDW2",
+        "Adam Warlock|FWA4"
+      ],
+      "shipped": true,
+      "notes": "Morning Pickup"
+    },
+    {
+      "id": -1,
+      "type": "ob_tent",
+      "date": "2026-06-24",
+      "ship": "Submit Bid Package",
+      "_bid": true
+    }
+  ],
+  "manualInbound": [],
+  "posted": {
+    "1": [
+      {
+        "id": "p1781799786569",
+        "ship": "Quicksilver",
+        "arc": "SMF3",
+        "hrs": 2.1,
+        "done": true
+      },
+      {
+        "id": "p1781727446809",
+        "ship": "Magneto",
+        "arc": "LAX9",
+        "hrs": 2.8
+      },
+      {
+        "id": "p1781727678364",
+        "ship": "Magneto",
+        "arc": "SBD1",
+        "hrs": 2.8
+      },
+      {
+        "id": "p1781799795052",
+        "ship": "Quicksilver",
+        "arc": "IAH3",
+        "hrs": 1.65
+      },
+      {
+        "id": "p1781727696124",
+        "ship": "Magneto",
+        "arc": "VGT2",
+        "hrs": 3.41
+      },
+      {
+        "id": "p1781799804150",
+        "ship": "Quicksilver",
+        "arc": "VGT2",
+        "hrs": 2.21
+      },
+      {
+        "id": "p1782340608145",
+        "ship": "Mr Fantastic",
+        "arc": "SMF3",
+        "hrs": 0
+      },
+      {
+        "id": "p1782340714333",
+        "ship": "Invisible Woman",
+        "arc": "SBD1",
+        "hrs": 1.47
+      },
+      {
+        "id": "p1782340728846",
+        "ship": "Mr Fantastic",
+        "arc": "GYR2",
+        "hrs": 3.05
+      },
+      {
+        "id": "p1782340740884",
+        "ship": "Invisible Woman",
+        "arc": "GYR3",
+        "hrs": 1.22
+      },
+      {
+        "id": "p1782340757589",
+        "ship": "Mr Fantastic",
+        "arc": "LAS1",
+        "hrs": 3.35
+      },
+      {
+        "id": "p1782340773317",
+        "ship": "Invisible Woman",
+        "arc": "LAS1",
+        "hrs": 1.26
+      },
+      {
+        "id": "p1782340783177",
+        "ship": "Mr Fantastic",
+        "arc": "TEB9",
+        "hrs": 3.24
+      },
+      {
+        "id": "p1782340794090",
+        "ship": "Mr Fantastic",
+        "arc": "CLT2",
+        "hrs": 2.88
+      },
+      {
+        "id": "p1782340805558",
+        "ship": "Invisible Woman",
+        "arc": "TEB9",
+        "hrs": 1.65
+      },
+      {
+        "id": "p1782340814475",
+        "ship": "Invisible Woman",
+        "arc": "CLT2",
+        "hrs": 1.14
+      }
+    ],
+    "2": [
+      {
+        "id": "p1781801671461",
+        "ship": "Quicksilver",
+        "arc": "SMF3",
+        "hrs": 4.47
+      },
+      {
+        "id": "p1781727721753",
+        "ship": "Magneto",
+        "arc": "LAX9",
+        "hrs": 4.19
+      },
+      {
+        "id": "p1781727735891",
+        "ship": "Magneto",
+        "arc": "SBD1",
+        "hrs": 4.6
+      },
+      {
+        "id": "p1781727758451",
+        "ship": "Magneto",
+        "arc": "ABQ2",
+        "hrs": 0.29
+      },
+      {
+        "id": "p1781801721847",
+        "ship": "Quicksilver",
+        "arc": "IAH3",
+        "hrs": 5.6
+      },
+      {
+        "id": "p1781727782700",
+        "ship": "Magneto",
+        "arc": "VGT2",
+        "hrs": 4.89
+      },
+      {
+        "id": "p1781801737532",
+        "ship": "Quicksilver",
+        "arc": "VGT2",
+        "hrs": 5.8
+      },
+      {
+        "id": "p1782340848618",
+        "ship": "Mr Fantastic",
+        "arc": "SMF3",
+        "hrs": 3.64
+      },
+      {
+        "id": "p1781801749074",
+        "ship": "Quicksilver",
+        "arc": "PSC2",
+        "hrs": 0.71
+      },
+      {
+        "id": "p1782340860705",
+        "ship": "Invisible Woman",
+        "arc": "SBD1",
+        "hrs": 3.18
+      },
+      {
+        "id": "p1782340967238",
+        "ship": "Mr Fantastic",
+        "arc": "GYR2",
+        "hrs": 3.33
+      },
+      {
+        "id": "p1782340979826",
+        "ship": "Invisible Woman",
+        "arc": "GYR3",
+        "hrs": 2.5
+      },
+      {
+        "id": "p1782341002469",
+        "ship": "Mr Fantastic",
+        "arc": "LAS1",
+        "hrs": 3.4
+      },
+      {
+        "id": "p1782341015583",
+        "ship": "Invisible Woman",
+        "arc": "LAS1",
+        "hrs": 2.23
+      },
+      {
+        "id": "p1782341028677",
+        "ship": "Mr Fantastic",
+        "arc": "TEB9",
+        "hrs": 4.33
+      },
+      {
+        "id": "p1782341039315",
+        "ship": "Mr Fantastic",
+        "arc": "CLT2",
+        "hrs": 3.36
+      },
+      {
+        "id": "p1782341063347",
+        "ship": "Invisible Woman",
+        "arc": "TEB9",
+        "hrs": 4.1
+      },
+      {
+        "id": "p1782341070401",
+        "ship": "Invisible Woman",
+        "arc": "CLT2",
+        "hrs": 2.78
+      }
+    ],
+    "3": [
+      {
+        "id": "p1781727883359",
+        "ship": "Quicksilver",
+        "arc": "SMF3",
+        "hrs": 0.67,
+        "done": true
+      },
+      {
+        "id": "p1781727897738",
+        "ship": "Magneto",
+        "arc": "LAX9",
+        "hrs": 1.09,
+        "done": true
+      },
+      {
+        "id": "p1781727906991",
+        "ship": "Magneto",
+        "arc": "SBD1",
+        "hrs": 1.13
+      },
+      {
+        "id": "p1781727919000",
+        "ship": "Magneto",
+        "arc": "ABQ2",
+        "hrs": 0.01
+      },
+      {
+        "id": "p1781727929733",
+        "ship": "Quicksilver",
+        "arc": "IAH3",
+        "hrs": 1.23
+      },
+      {
+        "id": "p1781727942691",
+        "ship": "Magneto",
+        "arc": "VGT2",
+        "hrs": 1.69
+      },
+      {
+        "id": "p1781727954905",
+        "ship": "Quicksilver",
+        "arc": "VGT2",
+        "hrs": 1.36
+      },
+      {
+        "id": "p1781727965829",
+        "ship": "Quicksilver",
+        "arc": "PSC2",
+        "hrs": 0.36
+      },
+      {
+        "id": "p1782341085487",
+        "ship": "Mr Fantastic",
+        "arc": "SMF3",
+        "hrs": 0.92
+      },
+      {
+        "id": "p1782341113618",
+        "ship": "Invisible Woman",
+        "arc": "SBD1",
+        "hrs": 0.79
+      },
+      {
+        "id": "p1782341124480",
+        "ship": "Mr Fantastic",
+        "arc": "GYR2",
+        "hrs": 1.38
+      },
+      {
+        "id": "p1782341135708",
+        "ship": "Invisible Woman",
+        "arc": "GYR3",
+        "hrs": 0.54
+      },
+      {
+        "id": "p1782341146020",
+        "ship": "Mr Fantastic",
+        "arc": "LAS1",
+        "hrs": 1.83
+      },
+      {
+        "id": "p1782341158508",
+        "ship": "Invisible Woman",
+        "arc": "LAS1",
+        "hrs": 0.52
+      },
+      {
+        "id": "p1782341171226",
+        "ship": "Mr Fantastic",
+        "arc": "PSC2",
+        "hrs": 0.02
+      },
+      {
+        "id": "p1782341183834",
+        "ship": "Mr Fantastic",
+        "arc": "TEB9",
+        "hrs": 1.77
+      },
+      {
+        "id": "p1782341212701",
+        "ship": "Mr Fantastic",
+        "arc": "CLT2",
+        "hrs": 1.16
+      },
+      {
+        "id": "p1782341222949",
+        "ship": "Invisible Woman",
+        "arc": "TEB9",
+        "hrs": 0.86
+      },
+      {
+        "id": "p1782341234681",
+        "ship": "Invisible Woman",
+        "arc": "CLT2",
+        "hrs": 0.58
+      }
+    ]
+  },
+  "completed": [
+    {
+      "ship": "Quicksilver",
+      "arc": "IND9",
+      "arcK": "Quicksilver|IND9",
+      "_dbId": 140816,
+      "completedAt": "6/23/2026, 11:25:31 AM",
+      "rows": [
+        {
+          "id": "p1781799768973",
+          "arc": "IND9",
+          "hrs": 0.42,
+          "line": 1,
+          "ship": "Quicksilver"
+        },
+        {
+          "id": "p1781800935408",
+          "arc": "IND9",
+          "hrs": 1.88,
+          "line": 2,
+          "ship": "Quicksilver"
+        },
+        {
+          "id": "p1781727838619",
+          "arc": "IND9",
+          "hrs": 1.1,
+          "line": 3,
+          "ship": "Quicksilver"
+        }
+      ]
+    },
+    {
+      "ship": "Torch",
+      "arc": "FTW1",
+      "arcK": "Torch|FTW1",
+      "_dbId": 140817,
+      "completedAt": "6/22/2026, 3:50:42 PM",
+      "rows": [
+        {
+          "id": "p1781278645830",
+          "arc": "FTW1",
+          "hrs": 0.48,
+          "line": 1,
+          "ship": "Torch"
+        },
+        {
+          "id": "p1781278712958",
+          "arc": "FTW1",
+          "hrs": 0.95,
+          "line": 2,
+          "ship": "Torch"
+        },
+        {
+          "id": "p1781278763767",
+          "arc": "FTW1",
+          "hrs": 1.5,
+          "line": 3,
+          "ship": "Torch"
+        }
+      ]
+    },
+    {
+      "ship": "Torch",
+      "arc": "IND9",
+      "arcK": "Torch|IND9",
+      "_dbId": 140818,
+      "completedAt": "6/22/2026, 3:50:45 PM",
+      "rows": [
+        {
+          "id": "p1781278654989",
+          "arc": "IND9",
+          "hrs": 1.33,
+          "line": 1,
+          "ship": "Torch"
+        },
+        {
+          "id": "p1781278723137",
+          "arc": "IND9",
+          "hrs": 1.01,
+          "line": 2,
+          "ship": "Torch"
+        },
+        {
+          "id": "p1781278774063",
+          "arc": "IND9",
+          "hrs": 3.05,
+          "line": 3,
+          "ship": "Torch"
+        }
+      ]
+    },
+    {
+      "ship": "Torch",
+      "arc": "MCC1",
+      "arcK": "Torch|MCC1",
+      "_dbId": 140819,
+      "completedAt": "6/22/2026, 3:50:47 PM",
+      "rows": [
+        {
+          "id": "p1781278666494",
+          "arc": "MCC1",
+          "hrs": 1.43,
+          "line": 1,
+          "ship": "Torch"
+        },
+        {
+          "id": "p1781278732811",
+          "arc": "MCC1",
+          "hrs": 0.89,
+          "line": 2,
+          "ship": "Torch"
+        },
+        {
+          "id": "p1781278783445",
+          "arc": "MCC1",
+          "hrs": 3.7,
+          "line": 3,
+          "ship": "Torch"
+        }
+      ]
+    },
+    {
+      "ship": "Torch",
+      "arc": "MDW2",
+      "arcK": "Torch|MDW2",
+      "_dbId": 140820,
+      "completedAt": "6/22/2026, 3:50:50 PM",
+      "rows": [
+        {
+          "id": "p1781278683064",
+          "arc": "MDW2",
+          "hrs": 1.08,
+          "line": 1,
+          "ship": "Torch"
+        },
+        {
+          "id": "p1781278741866",
+          "arc": "MDW2",
+          "hrs": 0.8,
+          "line": 2,
+          "ship": "Torch"
+        },
+        {
+          "id": "p1781278795310",
+          "arc": "MDW2",
+          "hrs": 2.15,
+          "line": 3,
+          "ship": "Torch"
+        }
+      ]
+    },
+    {
+      "ship": "Magneto",
+      "arc": "IND9",
+      "arcK": "Magneto|IND9",
+      "_dbId": 140821,
+      "completedAt": "6/22/2026, 3:51:50 PM",
+      "rows": [
+        {
+          "id": "p1781727438800",
+          "arc": "IND9",
+          "hrs": 2.47,
+          "line": 1,
+          "ship": "Magneto"
+        },
+        {
+          "id": "p1781727712219",
+          "arc": "IND9",
+          "hrs": 1.5,
+          "line": 2,
+          "ship": "Magneto"
+        },
+        {
+          "id": "p1781727826080",
+          "arc": "IND9",
+          "hrs": 0.46,
+          "line": 3,
+          "ship": "Magneto"
+        }
+      ]
+    },
+    {
+      "ship": "Adam Warlock",
+      "arc": "FWA4",
+      "arcK": "Adam Warlock|FWA4",
+      "_dbId": 140822,
+      "completedAt": "6/12/2026, 1:22:05 PM",
+      "rows": [
+        {
+          "id": "p1781041120885",
+          "arc": "FWA4",
+          "hrs": 0.3,
+          "line": 2,
+          "ship": "Adam Warlock"
+        },
+        {
+          "id": "p1781041314789",
+          "arc": "FWA4",
+          "hrs": 1.13,
+          "line": 3,
+          "ship": "Adam Warlock"
+        }
+      ]
+    },
+    {
+      "ship": "Adam Warlock",
+      "arc": "ABE8",
+      "arcK": "Adam Warlock|ABE8",
+      "_dbId": 140823,
+      "completedAt": "6/18/2026, 7:55:11 AM",
+      "rows": [
+        {
+          "id": "p1781041127127",
+          "arc": "ABE8",
+          "hrs": 0.3,
+          "line": 2,
+          "ship": "Adam Warlock"
+        },
+        {
+          "id": "p1781041324006",
+          "arc": "ABE8",
+          "hrs": 2.77,
+          "line": 3,
+          "ship": "Adam Warlock"
+        }
+      ]
+    },
+    {
+      "ship": "Luna Snow",
+      "arc": "FTW1",
+      "arcK": "Luna Snow|FTW1",
+      "_dbId": 140824,
+      "completedAt": "6/18/2026, 7:55:12 AM",
+      "rows": [
+        {
+          "id": "p1781213691375",
+          "arc": "FTW1",
+          "hrs": 0,
+          "line": 3,
+          "ship": "Luna Snow"
+        }
+      ]
+    },
+    {
+      "ship": "Luna Snow",
+      "arc": "MDW2",
+      "arcK": "Luna Snow|MDW2",
+      "_dbId": 140825,
+      "completedAt": "6/18/2026, 7:55:16 AM",
+      "rows": [
+        {
+          "id": "p1781213685822",
+          "arc": "MDW2",
+          "hrs": 0,
+          "line": 3,
+          "ship": "Luna Snow"
+        }
+      ]
+    },
+    {
+      "ship": "Luna Snow",
+      "arc": "RDU2",
+      "arcK": "Luna Snow|RDU2",
+      "_dbId": 140826,
+      "completedAt": "6/18/2026, 7:55:17 AM",
+      "rows": [
+        {
+          "id": "p1781213700244",
+          "arc": "RDU2",
+          "hrs": 0,
+          "line": 3,
+          "ship": "Luna Snow"
+        }
+      ]
+    },
+    {
+      "ship": "Luna Snow",
+      "arc": "ABE8",
+      "arcK": "Luna Snow|ABE8",
+      "_dbId": 140827,
+      "completedAt": "6/18/2026, 7:55:17 AM",
+      "rows": [
+        {
+          "id": "p1781213713872",
+          "arc": "ABE8",
+          "hrs": 0,
+          "line": 3,
+          "ship": "Luna Snow"
+        }
+      ]
+    },
+    {
+      "ship": "Luna Snow",
+      "arc": "SBD1",
+      "arcK": "Luna Snow|SBD1",
+      "_dbId": 140828,
+      "completedAt": "6/18/2026, 7:55:18 AM",
+      "rows": [
+        {
+          "id": "p1781213721021",
+          "arc": "SBD1",
+          "hrs": 0,
+          "line": 3,
+          "ship": "Luna Snow"
+        }
+      ]
+    },
+    {
+      "ship": "Storm",
+      "arc": "FWA4",
+      "arcK": "Storm|FWA4",
+      "_dbId": 140829,
+      "completedAt": "6/3/2026, 8:45:11 AM",
+      "shipped": true,
+      "shippedAt": "6/8/2026, 1:25:27 PM",
+      "rows": [
+        {
+          "id": "p1780501398478",
+          "arc": "FWA4",
+          "hrs": 0,
+          "line": "3",
+          "ship": "Storm"
+        }
+      ]
+    },
+    {
+      "ship": "Storm",
+      "arc": "TOL3",
+      "arcK": "Storm|TOL3",
+      "_dbId": 140830,
+      "completedAt": "6/3/2026, 8:45:12 AM",
+      "shipped": true,
+      "shippedAt": "6/8/2026, 1:25:27 PM",
+      "rows": [
+        {
+          "id": "p1780501419688",
+          "arc": "TOL3",
+          "hrs": 0,
+          "line": "3",
+          "ship": "Storm"
+        }
+      ]
+    },
+    {
+      "ship": "Thanos",
+      "arc": "RDU2",
+      "arcK": "Thanos|RDU2",
+      "_dbId": 140831,
+      "completedAt": "6/3/2026, 8:45:12 AM",
+      "shipped": true,
+      "shippedAt": "6/9/2026, 11:19:14 AM",
+      "rows": [
+        {
+          "id": "p1780501433863",
+          "arc": "RDU2",
+          "hrs": 0,
+          "line": "3",
+          "ship": "Thanos"
+        }
+      ]
+    },
+    {
+      "ship": "Thanos",
+      "arc": "AVP1",
+      "arcK": "Thanos|AVP1",
+      "_dbId": 140832,
+      "completedAt": "6/3/2026, 8:45:13 AM",
+      "shipped": true,
+      "shippedAt": "6/9/2026, 11:19:14 AM",
+      "rows": [
+        {
+          "id": "p1780501452749",
+          "arc": "AVP1",
+          "hrs": 0,
+          "line": "3",
+          "ship": "Thanos"
+        }
+      ]
+    },
+    {
+      "ship": "Storm",
+      "arc": "AVP1",
+      "arcK": "Storm|AVP1",
+      "_dbId": 140833,
+      "completedAt": "6/3/2026, 10:10:47 AM",
+      "shipped": true,
+      "shippedAt": "6/9/2026, 11:19:14 AM"
+    },
+    {
+      "ship": "Thanos",
+      "arc": "FTW1",
+      "arcK": "Thanos|FTW1",
+      "_dbId": 140834,
+      "completedAt": "6/3/2026, 11:07:59 AM",
+      "shipped": true,
+      "shippedAt": "6/9/2026, 11:15:40 AM"
+    },
+    {
+      "ship": "Thanos",
+      "arc": "FWA4",
+      "arcK": "Thanos|FWA4",
+      "_dbId": 140835,
+      "completedAt": "6/3/2026, 12:10:59 PM",
+      "shipped": true,
+      "shippedAt": "6/8/2026, 1:25:27 PM"
+    },
+    {
+      "ship": "Storm",
+      "arc": "FTW1",
+      "arcK": "Storm|FTW1",
+      "_dbId": 140836,
+      "completedAt": "6/3/2026, 2:28:13 PM",
+      "shipped": true,
+      "shippedAt": "6/9/2026, 11:15:40 AM"
+    },
+    {
+      "ship": "She-Ra",
+      "arc": "RDU2",
+      "arcK": "She-Ra|RDU2",
+      "_dbId": 140837,
+      "completedAt": "6/4/2026, 1:26:37 PM"
+    },
+    {
+      "ship": "She-Ra",
+      "arc": "AVP1",
+      "arcK": "She-Ra|AVP1",
+      "_dbId": 140838,
+      "completedAt": "6/4/2026, 3:47:36 PM",
+      "shipped": true,
+      "shippedAt": "6/9/2026, 11:19:14 AM",
+      "rows": [
+        {
+          "id": "p5",
+          "arc": "AVP1",
+          "hrs": 3,
+          "line": 1,
+          "ship": "She-Ra"
+        },
+        {
+          "id": "p10",
+          "arc": "AVP1",
+          "hrs": 0,
+          "line": 2,
+          "ship": "She-Ra"
+        },
+        {
+          "id": "p18",
+          "arc": "AVP1",
+          "hrs": 0.65,
+          "line": 3,
+          "ship": "She-Ra"
+        }
+      ]
+    },
+    {
+      "ship": "She-Ra",
+      "arc": "SCK4",
+      "arcK": "She-Ra|SCK4",
+      "_dbId": 140839,
+      "completedAt": "6/5/2026, 2:59:23 PM",
+      "shipped": true,
+      "shippedAt": "6/12/2026, 1:13:40 PM",
+      "rows": [
+        {
+          "id": "p3",
+          "arc": "SCK4",
+          "hrs": 2.34,
+          "line": 1,
+          "ship": "She-Ra"
+        },
+        {
+          "id": "p8",
+          "arc": "SCK4",
+          "hrs": 0,
+          "line": 2,
+          "ship": "She-Ra"
+        },
+        {
+          "id": "p16",
+          "arc": "SCK4",
+          "hrs": 0.19,
+          "line": 3,
+          "ship": "She-Ra"
+        }
+      ]
+    },
+    {
+      "ship": "She-Ra",
+      "arc": "FTW1",
+      "arcK": "She-Ra|FTW1",
+      "_dbId": 140840,
+      "completedAt": "6/5/2026, 2:59:24 PM",
+      "shipped": true,
+      "shippedAt": "6/9/2026, 11:15:40 AM",
+      "rows": [
+        {
+          "id": "p4",
+          "arc": "FTW1",
+          "hrs": 1.77,
+          "line": 1,
+          "ship": "She-Ra"
+        },
+        {
+          "id": "p9",
+          "arc": "FTW1",
+          "hrs": 0,
+          "line": 2,
+          "ship": "She-Ra"
+        },
+        {
+          "id": "p17",
+          "arc": "FTW1",
+          "hrs": 1.12,
+          "line": 3,
+          "ship": "She-Ra"
+        }
+      ]
+    },
+    {
+      "ship": "Jeff",
+      "arc": "MDW2",
+      "arcK": "Jeff|MDW2",
+      "_dbId": 140841,
+      "completedAt": "6/11/2026, 2:25:30 PM",
+      "shipped": true,
+      "shippedAt": "6/15/2026, 12:32:39 PM",
+      "rows": [
+        {
+          "id": "p1781041244924",
+          "arc": "MDW2",
+          "hrs": 1.25,
+          "line": 3,
+          "ship": "Jeff"
+        }
+      ]
+    },
+    {
+      "ship": "She-Ra",
+      "arc": "GEU3",
+      "arcK": "She-Ra|GEU3",
+      "_dbId": 140842,
+      "completedAt": "6/5/2026, 2:59:26 PM",
+      "shipped": true,
+      "shippedAt": "6/18/2026, 7:52:18 AM",
+      "rows": [
+        {
+          "id": "p13",
+          "arc": "GEU3",
+          "hrs": 0.98,
+          "line": 2,
+          "ship": "She-Ra"
+        },
+        {
+          "id": "p21",
+          "arc": "GEU3",
+          "hrs": 0.41,
+          "line": 3,
+          "ship": "She-Ra"
+        }
+      ]
+    },
+    {
+      "ship": "She-Ra",
+      "arc": "MDW2",
+      "arcK": "She-Ra|MDW2",
+      "_dbId": 140843,
+      "completedAt": "6/5/2026, 2:59:27 PM",
+      "shipped": true,
+      "shippedAt": "6/15/2026, 12:32:39 PM",
+      "rows": [
+        {
+          "id": "p6",
+          "arc": "MDW2",
+          "hrs": 1.3,
+          "line": 1,
+          "ship": "She-Ra"
+        },
+        {
+          "id": "p11",
+          "arc": "MDW2",
+          "hrs": 2.24,
+          "line": 2,
+          "ship": "She-Ra"
+        },
+        {
+          "id": "p19",
+          "arc": "MDW2",
+          "hrs": 1.48,
+          "line": 3,
+          "ship": "She-Ra"
+        }
+      ]
+    },
+    {
+      "ship": "Winston",
+      "arc": "SCK8",
+      "arcK": "Winston|SCK8",
+      "_dbId": 140844,
+      "completedAt": "6/8/2026, 2:29:44 PM",
+      "shipped": true,
+      "shippedAt": "6/18/2026, 8:20:46 AM",
+      "rows": [
+        {
+          "id": "p22",
+          "arc": "SCK8",
+          "hrs": 0.28,
+          "line": 3,
+          "ship": "Winston"
+        }
+      ]
+    },
+    {
+      "ship": "Winston",
+      "arc": "TCY1",
+      "arcK": "Winston|TCY1",
+      "_dbId": 140845,
+      "completedAt": "6/8/2026, 2:29:45 PM",
+      "shipped": true,
+      "shippedAt": "6/18/2026, 8:20:45 AM",
+      "rows": [
+        {
+          "id": "p1780605174907",
+          "arc": "TCY1",
+          "hrs": 0.31,
+          "line": 3,
+          "ship": "Winston"
+        }
+      ]
+    },
+    {
+      "ship": "Prime Day",
+      "arc": "PSC2",
+      "arcK": "Prime Day|PSC2",
+      "_dbId": 140846,
+      "completedAt": "6/9/2026, 8:07:14 AM",
+      "shipped": true,
+      "shippedAt": "6/9/2026, 9:00:40 AM",
+      "rows": [
+        {
+          "id": "p1780954150768",
+          "arc": "PSC2",
+          "hrs": 1.31,
+          "line": 2,
+          "ship": "Prime Day"
+        }
+      ]
+    },
+    {
+      "ship": "Mantis",
+      "arc": "SCK4",
+      "arcK": "Mantis|SCK4",
+      "_dbId": 140847,
+      "completedAt": "6/9/2026, 2:36:35 PM",
+      "shipped": true,
+      "shippedAt": "6/12/2026, 1:13:40 PM",
+      "rows": [
+        {
+          "id": "p1780696850503",
+          "arc": "SCK4",
+          "hrs": 0.38,
+          "line": 2,
+          "ship": "Mantis"
+        },
+        {
+          "id": "p1780696912645",
+          "arc": "SCK4",
+          "hrs": 2.57,
+          "line": 3,
+          "ship": "Mantis"
+        }
+      ]
+    },
+    {
+      "ship": "Mantis",
+      "arc": "GEU3",
+      "arcK": "Mantis|GEU3",
+      "_dbId": 140848,
+      "completedAt": "6/9/2026, 2:36:40 PM",
+      "shipped": true,
+      "shippedAt": "6/18/2026, 7:52:18 AM",
+      "rows": [
+        {
+          "id": "p1780696869527",
+          "arc": "GEU3",
+          "hrs": 0.45,
+          "line": 2,
+          "ship": "Mantis"
+        },
+        {
+          "id": "p1780696932797",
+          "arc": "GEU3",
+          "hrs": 0.23,
+          "line": 3,
+          "ship": "Mantis"
+        }
+      ]
+    },
+    {
+      "ship": "Mantis",
+      "arc": "FTW1",
+      "arcK": "Mantis|FTW1",
+      "_dbId": 140849,
+      "completedAt": "6/9/2026, 2:38:59 PM",
+      "rows": [
+        {
+          "id": "p1780696812871",
+          "arc": "FTW1",
+          "hrs": 1.28,
+          "line": 1,
+          "ship": "Mantis"
+        },
+        {
+          "id": "p1780696861190",
+          "arc": "FTW1",
+          "hrs": 0.86,
+          "line": 2,
+          "ship": "Mantis"
+        },
+        {
+          "id": "p1780696922226",
+          "arc": "FTW1",
+          "hrs": 0.23,
+          "line": 3,
+          "ship": "Mantis"
+        }
+      ]
+    },
+    {
+      "ship": "Mantis",
+      "arc": "ABE8",
+      "arcK": "Mantis|ABE8",
+      "_dbId": 140850,
+      "completedAt": "6/11/2026, 2:25:14 PM",
+      "rows": [
+        {
+          "id": "p1780696823992",
+          "arc": "ABE8",
+          "hrs": 4.28,
+          "line": 1,
+          "ship": "Mantis"
+        },
+        {
+          "id": "p1780696878812",
+          "arc": "ABE8",
+          "hrs": 0.34,
+          "line": 2,
+          "ship": "Mantis"
+        },
+        {
+          "id": "p1780696942621",
+          "arc": "ABE8",
+          "hrs": 2.58,
+          "line": 3,
+          "ship": "Mantis"
+        }
+      ]
+    },
+    {
+      "ship": "Mantis",
+      "arc": "MEM1",
+      "arcK": "Mantis|MEM1",
+      "_dbId": 140851,
+      "completedAt": "6/11/2026, 2:25:16 PM",
+      "rows": [
+        {
+          "id": "p1780696833155",
+          "arc": "MEM1",
+          "hrs": 1.2,
+          "line": 1,
+          "ship": "Mantis"
+        },
+        {
+          "id": "p1780696891375",
+          "arc": "MEM1",
+          "hrs": 3.45,
+          "line": 2,
+          "ship": "Mantis"
+        },
+        {
+          "id": "p1780696950640",
+          "arc": "MEM1",
+          "hrs": 1.51,
+          "line": 3,
+          "ship": "Mantis"
+        }
+      ]
+    },
+    {
+      "ship": "Mantis",
+      "arc": "RFD2",
+      "arcK": "Mantis|RFD2",
+      "_dbId": 140852,
+      "completedAt": "6/11/2026, 2:25:21 PM",
+      "shipped": true,
+      "shippedAt": "6/15/2026, 12:32:39 PM",
+      "rows": [
+        {
+          "id": "p1780696841281",
+          "arc": "RFD2",
+          "hrs": 3.35,
+          "line": 1,
+          "ship": "Mantis"
+        },
+        {
+          "id": "p1780696899677",
+          "arc": "RFD2",
+          "hrs": 3.86,
+          "line": 2,
+          "ship": "Mantis"
+        },
+        {
+          "id": "p1780696959564",
+          "arc": "RFD2",
+          "hrs": 1.33,
+          "line": 3,
+          "ship": "Mantis"
+        }
+      ]
+    },
+    {
+      "ship": "Scorpion",
+      "arc": "ABE8",
+      "arcK": "Scorpion|ABE8",
+      "_dbId": 140853,
+      "completedAt": "6/11/2026, 2:25:22 PM",
+      "rows": [
+        {
+          "id": "p1780696986122",
+          "arc": "ABE8",
+          "hrs": 2.02,
+          "line": 3,
+          "ship": "Scorpion"
+        }
+      ]
+    },
+    {
+      "ship": "Scorpion",
+      "arc": "MEM1",
+      "arcK": "Scorpion|MEM1",
+      "_dbId": 140854,
+      "completedAt": "6/11/2026, 2:25:25 PM",
+      "rows": [
+        {
+          "id": "p1780696996275",
+          "arc": "MEM1",
+          "hrs": 1.18,
+          "line": 3,
+          "ship": "Scorpion"
+        }
+      ]
+    },
+    {
+      "ship": "Scorpion",
+      "arc": "SCK4",
+      "arcK": "Scorpion|SCK4",
+      "_dbId": 140855,
+      "completedAt": "6/11/2026, 2:25:26 PM",
+      "shipped": true,
+      "shippedAt": "6/12/2026, 1:13:40 PM",
+      "rows": [
+        {
+          "id": "p1780696969329",
+          "arc": "SCK4",
+          "hrs": 1.38,
+          "line": 3,
+          "ship": "Scorpion"
+        }
+      ]
+    },
+    {
+      "ship": "Scorpion",
+      "arc": "MDW2",
+      "arcK": "Scorpion|MDW2",
+      "_dbId": 140856,
+      "completedAt": "6/11/2026, 2:25:27 PM",
+      "shipped": true,
+      "shippedAt": "6/15/2026, 12:32:39 PM",
+      "rows": [
+        {
+          "id": "p1780696977850",
+          "arc": "MDW2",
+          "hrs": 1.18,
+          "line": 3,
+          "ship": "Scorpion"
+        }
+      ]
+    },
+    {
+      "ship": "Scorpion",
+      "arc": "GYR2",
+      "arcK": "Scorpion|GYR2",
+      "_dbId": 140857,
+      "completedAt": "6/11/2026, 2:25:27 PM",
+      "shipped": true,
+      "shippedAt": "6/18/2026, 7:52:18 AM",
+      "rows": [
+        {
+          "id": "p1780697006025",
+          "arc": "GYR2",
+          "hrs": 1.18,
+          "line": 3,
+          "ship": "Scorpion"
+        }
+      ]
+    },
+    {
+      "ship": "Jeff",
+      "arc": "SCK4",
+      "arcK": "Jeff|SCK4",
+      "_dbId": 140858,
+      "completedAt": "6/11/2026, 2:25:30 PM",
+      "shipped": true,
+      "shippedAt": "6/12/2026, 1:13:40 PM",
+      "rows": [
+        {
+          "id": "p1781041236914",
+          "arc": "SCK4",
+          "hrs": 1.37,
+          "line": 3,
+          "ship": "Jeff"
+        }
+      ]
+    },
+    {
+      "ship": "Jeff",
+      "arc": "RDU2",
+      "arcK": "Jeff|RDU2",
+      "_dbId": 140859,
+      "completedAt": "6/11/2026, 2:25:31 PM",
+      "rows": [
+        {
+          "id": "p1781041259092",
+          "arc": "RDU2",
+          "hrs": 1.24,
+          "line": 3,
+          "ship": "Jeff"
+        }
+      ]
+    },
+    {
+      "ship": "Jeff",
+      "arc": "FTW1",
+      "arcK": "Jeff|FTW1",
+      "_dbId": 140860,
+      "completedAt": "6/11/2026, 2:25:32 PM",
+      "rows": [
+        {
+          "id": "p1781041267258",
+          "arc": "FTW1",
+          "hrs": 1.21,
+          "line": 3,
+          "ship": "Jeff"
+        }
+      ]
+    },
+    {
+      "ship": "Jeff",
+      "arc": "ORF2",
+      "arcK": "Jeff|ORF2",
+      "_dbId": 140861,
+      "completedAt": "6/11/2026, 2:25:33 PM",
+      "rows": [
+        {
+          "id": "p1781041278967",
+          "arc": "ORF2",
+          "hrs": 1.87,
+          "line": 3,
+          "ship": "Jeff"
+        }
+      ]
+    },
+    {
+      "ship": "Adam Warlock",
+      "arc": "SCK4",
+      "arcK": "Adam Warlock|SCK4",
+      "_dbId": 140862,
+      "completedAt": "6/11/2026, 2:27:52 PM",
+      "shipped": true,
+      "shippedAt": "6/12/2026, 1:13:40 PM",
+      "rows": [
+        {
+          "id": "p1781041100035",
+          "arc": "SCK4",
+          "hrs": 0.29,
+          "line": 2,
+          "ship": "Adam Warlock"
+        },
+        {
+          "id": "p1781041292838",
+          "arc": "SCK4",
+          "hrs": 1.48,
+          "line": 3,
+          "ship": "Adam Warlock"
+        }
+      ]
+    },
+    {
+      "ship": "Adam Warlock",
+      "arc": "RDU2",
+      "arcK": "Adam Warlock|RDU2",
+      "_dbId": 140863,
+      "completedAt": "6/12/2026, 1:21:58 PM",
+      "rows": [
+        {
+          "id": "p1781041106687",
+          "arc": "RDU2",
+          "hrs": 0.29,
+          "line": 2,
+          "ship": "Adam Warlock"
+        },
+        {
+          "id": "p1781041300186",
+          "arc": "RDU2",
+          "hrs": 0.26,
+          "line": 3,
+          "ship": "Adam Warlock"
+        }
+      ]
+    },
+    {
+      "ship": "Adam Warlock",
+      "arc": "FTW1",
+      "arcK": "Adam Warlock|FTW1",
+      "_dbId": 140864,
+      "completedAt": "6/12/2026, 1:22:01 PM",
+      "rows": [
+        {
+          "id": "p1781041114037",
+          "arc": "FTW1",
+          "hrs": 0.29,
+          "line": 2,
+          "ship": "Adam Warlock"
+        },
+        {
+          "id": "p1781041306717",
+          "arc": "FTW1",
+          "hrs": 0.33,
+          "line": 3,
+          "ship": "Adam Warlock"
+        }
+      ]
+    },
+    {
+      "ship": "Hawkeye",
+      "arc": "ORF2",
+      "arcK": "Hawkeye|ORF2",
+      "_dbId": 140865,
+      "completedAt": "6/18/2026, 7:55:22 AM",
+      "rows": [
+        {
+          "id": "p1781213161960",
+          "arc": "ORF2",
+          "hrs": 3.03,
+          "line": 1,
+          "ship": "Hawkeye"
+        },
+        {
+          "id": "p1781213221542",
+          "arc": "ORF2",
+          "hrs": 0.31,
+          "line": 2,
+          "ship": "Hawkeye"
+        },
+        {
+          "id": "p1781213727926",
+          "arc": "ORF2",
+          "hrs": 1.36,
+          "line": 3,
+          "ship": "Hawkeye"
+        }
+      ]
+    },
+    {
+      "ship": "Hawkeye",
+      "arc": "FTW1",
+      "arcK": "Hawkeye|FTW1",
+      "_dbId": 140866,
+      "completedAt": "6/18/2026, 7:55:24 AM",
+      "rows": [
+        {
+          "id": "p1781213169072",
+          "arc": "FTW1",
+          "hrs": 1.97,
+          "line": 1,
+          "ship": "Hawkeye"
+        },
+        {
+          "id": "p1781213228779",
+          "arc": "FTW1",
+          "hrs": 5.83,
+          "line": 2,
+          "ship": "Hawkeye"
+        },
+        {
+          "id": "p1781213813729",
+          "arc": "FTW1",
+          "hrs": 0.69,
+          "line": 3,
+          "ship": "Hawkeye"
+        }
+      ]
+    },
+    {
+      "ship": "Hawkeye",
+      "arc": "IND9",
+      "arcK": "Hawkeye|IND9",
+      "_dbId": 140867,
+      "completedAt": "6/18/2026, 7:55:26 AM",
+      "rows": [
+        {
+          "id": "p1781213182400",
+          "arc": "IND9",
+          "hrs": 2.11,
+          "line": 1,
+          "ship": "Hawkeye"
+        },
+        {
+          "id": "p1781213237922",
+          "arc": "IND9",
+          "hrs": 6.2,
+          "line": 2,
+          "ship": "Hawkeye"
+        },
+        {
+          "id": "p1781213828589",
+          "arc": "IND9",
+          "hrs": 0.74,
+          "line": 3,
+          "ship": "Hawkeye"
+        }
+      ]
+    },
+    {
+      "ship": "Hawkeye",
+      "arc": "SCK4",
+      "arcK": "Hawkeye|SCK4",
+      "_dbId": 140868,
+      "completedAt": "6/18/2026, 7:56:34 AM",
+      "rows": [
+        {
+          "id": "p1781213193835",
+          "arc": "SCK4",
+          "hrs": 2.4,
+          "line": 1,
+          "ship": "Hawkeye"
+        },
+        {
+          "id": "p1781213246885",
+          "arc": "SCK4",
+          "hrs": 5.93,
+          "line": 2,
+          "ship": "Hawkeye"
+        },
+        {
+          "id": "p1781213867238",
+          "arc": "SCK4",
+          "hrs": 0.92,
+          "line": 3,
+          "ship": "Hawkeye"
+        }
+      ]
+    },
+    {
+      "ship": "Hawkeye",
+      "arc": "HLI2",
+      "arcK": "Hawkeye|HLI2",
+      "_dbId": 140869,
+      "completedAt": "6/18/2026, 7:56:39 AM",
+      "rows": [
+        {
+          "id": "p1781213267316",
+          "arc": "HLI2",
+          "hrs": 0.45,
+          "line": 2,
+          "ship": "Hawkeye"
+        },
+        {
+          "id": "p1781213887697",
+          "arc": "HLI2",
+          "hrs": 0.17,
+          "line": 3,
+          "ship": "Hawkeye"
+        }
+      ]
+    },
+    {
+      "ship": "Scarlet Witch",
+      "arc": "GEU2",
+      "arcK": "Scarlet Witch|GEU2",
+      "_dbId": 140870,
+      "completedAt": "6/18/2026, 2:24:05 PM",
+      "shipped": true,
+      "shippedAt": "6/18/2026, 2:34:57 PM",
+      "rows": [
+        {
+          "id": "p1781727978803",
+          "arc": "GEU2",
+          "hrs": 2,
+          "line": 3,
+          "ship": "Scarlet Witch"
+        }
+      ]
+    },
+    {
+      "ship": "Hawkeye",
+      "arc": "SWF2",
+      "arcK": "Hawkeye|SWF2",
+      "_dbId": 140871,
+      "completedAt": "6/19/2026, 8:07:52 AM",
+      "rows": [
+        {
+          "id": "p1781213201675",
+          "arc": "SWF2",
+          "hrs": 0.4,
+          "line": 1,
+          "ship": "Hawkeye"
+        },
+        {
+          "id": "p1781213257768",
+          "arc": "SWF2",
+          "hrs": 2.17,
+          "line": 2,
+          "ship": "Hawkeye"
+        },
+        {
+          "id": "p1781213877154",
+          "arc": "SWF2",
+          "hrs": 0.92,
+          "line": 3,
+          "ship": "Hawkeye"
+        }
+      ]
+    },
+    {
+      "ship": "Torch",
+      "arc": "ORF2",
+      "arcK": "Torch|ORF2",
+      "_dbId": 140872,
+      "completedAt": "6/22/2026, 3:50:40 PM",
+      "rows": [
+        {
+          "id": "p1781278635969",
+          "arc": "ORF2",
+          "hrs": 0.38,
+          "line": 1,
+          "ship": "Torch"
+        },
+        {
+          "id": "p1781278705360",
+          "arc": "ORF2",
+          "hrs": 1.3,
+          "line": 2,
+          "ship": "Torch"
+        },
+        {
+          "id": "p1781278755304",
+          "arc": "ORF2",
+          "hrs": 5.5,
+          "line": 3,
+          "ship": "Torch"
+        }
+      ]
+    },
+    {
+      "ship": "Quicksilver",
+      "arc": "AVP1",
+      "arcK": "Quicksilver|AVP1",
+      "_dbId": 140873,
+      "completedAt": "6/23/2026, 3:56:01 PM",
+      "rows": [
+        {
+          "id": "p1781799776915",
+          "arc": "AVP1",
+          "hrs": 4.18,
+          "line": 1,
+          "ship": "Quicksilver"
+        },
+        {
+          "id": "p1781801654234",
+          "arc": "AVP1",
+          "hrs": 6.12,
+          "line": 2,
+          "ship": "Quicksilver"
+        },
+        {
+          "id": "p1781727851978",
+          "arc": "AVP1",
+          "hrs": 1.5,
+          "line": 3,
+          "ship": "Quicksilver"
+        }
+      ]
+    },
+    {
+      "ship": "Magneto",
+      "arc": "ABE8",
+      "arcK": "Magneto|ABE8",
+      "_dbId": 140874,
+      "completedAt": "6/24/2026, 3:35:51 PM",
+      "rows": [
+        {
+          "id": "p1781727688114",
+          "arc": "ABE8",
+          "hrs": 2.33,
+          "line": 1,
+          "ship": "Magneto"
+        },
+        {
+          "id": "p1781727771344",
+          "arc": "ABE8",
+          "hrs": 5.4,
+          "line": 2,
+          "ship": "Magneto"
+        },
+        {
+          "id": "p1781727868822",
+          "arc": "ABE8",
+          "hrs": 1.11,
+          "line": 3,
+          "ship": "Magneto"
+        }
+      ]
+    },
+    {
+      "ship": "Scarlet Witch",
+      "arc": "GEU2",
+      "arcK": "Scarlet Witch|GEU2",
+      "_dbId": 140875,
+      "completedAt": "6/24/2026, 3:47:47 PM",
+      "rows": [
+        {
+          "id": "p1781727978803",
+          "arc": "GEU2",
+          "hrs": 2,
+          "line": 3,
+          "ship": "Scarlet Witch"
+        }
+      ]
+    }
+  ],
+  "arcPallets": {
+    "Mr Fantastic|SMF3": 8.16,
+    "Invisible Woman|SBD1": 6.71,
+    "Mr Fantastic|GYR2": 6.49,
+    "Invisible Woman|GYR3": 4.74,
+    "Mr Fantastic|LAS1": 7.72,
+    "Invisible Woman|LAS1": 4.33,
+    "Mr Fantastic|TEB9": 9.31,
+    "Mr Fantastic|CLT2": 5.89,
+    "Invisible Woman|TEB9": 9.18,
+    "Invisible Woman|CLT2": 5.2,
+    "Mr Fantastic|PSC2": 0.05,
+    "Mantis|MEM1": 4.92,
+    "Hawkeye|SWF2": 6.23,
+    "Torch|ORF2": 8.08,
+    "Torch|FTW1": 3.66,
+    "Torch|IND9": 4.78,
+    "Torch|MCC1": 5.01,
+    "Torch|MDW2": 3.24,
+    "Magneto|IND9": 6.31,
+    "Magneto|LAX9": 7.62,
+    "Magneto|SBD1": 8.29,
+    "Magneto|ABE8": 9.93,
+    "Magneto|VGT2": 10.62,
+    "Magneto|ABQ2": 1,
+    "Quicksilver|IND9": 6.49,
+    "Quicksilver|AVP1": 10.81,
+    "Quicksilver|SMF3": 6.75,
+    "Quicksilver|IAH3": 5.95,
+    "Quicksilver|VGT2": 6.12,
+    "Quicksilver|PSC2": 0.58,
+    "Scarlet Witch|GEU2": 3,
+    "Hawkeye|HLI2": 0.27,
+    "Hawkeye|SCK4": 6.63,
+    "Hawkeye|IND9": 6.54,
+    "Hawkeye|FTW1": 6.17,
+    "Hawkeye|ORF2": 10.61,
+    "Luna Snow|SBD1": 0.17,
+    "Luna Snow|ABE8": 0.2,
+    "Luna Snow|RDU2": 0.2,
+    "Luna Snow|MDW2": 0.25,
+    "Luna Snow|FTW1": 0.23,
+    "Adam Warlock|ABE8": 11.98,
+    "Adam Warlock|FWA4": 1,
+    "Adam Warlock|FTW1": 5.13,
+    "Adam Warlock|RDU2": 4.71,
+    "Adam Warlock|SCK4": 7.38,
+    "Scorpion|MDW2": 5.01,
+    "Jeff|ORF2": 7.92,
+    "Jeff|FTW1": 5.12,
+    "Jeff|RDU2": 5.26,
+    "Jeff|MDW2": 5.3,
+    "Jeff|SCK4": 5.81,
+    "Scorpion|GYR2": 4.98,
+    "Scorpion|SCK4": 5.8,
+    "Scorpion|ABE8": 8.56,
+    "Mantis|RFD2": 5.67,
+    "Scorpion|MEM1": 5.02,
+    "Mantis|ABE8": 9.24,
+    "Mantis|FTW1": 4.71,
+    "Mantis|GEU3": 0.26,
+    "Prime Day|PSC2": 1,
+    "She-Ra|MDW2": 3.74,
+    "She-Ra|GEU3": 0.46,
+    "She-Ra|FTW1": 2.67,
+    "She-Ra|SCK4": 3.77,
+    "She-Ra|AVP1": 5.48,
+    "She-Ra|RDU2": 2.91,
+    "Storm|FTW1": 8.54,
+    "Thanos|FWA4": 4.85,
+    "Thanos|FTW1": 4.94,
+    "Storm|AVP1": 10.22,
+    "Thanos|AVP1": 8.74,
+    "Thanos|RDU2": 5,
+    "Storm|TOL3": 6.86,
+    "Storm|FWA4": 12.87
+  },
+  "queueCount": 0,
+  "queueUpdated": null,
+  "dockPallets": 0,
+  "dockUpdated": "2026-06-03T08:45:19+00:00"
+}
