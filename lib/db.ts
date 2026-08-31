@@ -72,8 +72,17 @@ export interface PrototypeState {
   queueUpdated: string | null;
   dockPallets: number;
   dockUpdated: string | null;
+  /** Shared across every browser — hides the Posted/Inbound/Pallets/Completed panels when false. */
+  showHoursTracker: boolean;
   dataUpdatedAt: string;
 }
+
+/**
+ * The slice of state the bulk writers (saveAll / resetAll / snapshot restore) own.
+ * `showHoursTracker` is deliberately excluded: it's a shared UI preference with its own
+ * setter, so an import or a snapshot restore must never flip it for everyone.
+ */
+export type WritableState = Omit<PrototypeState, 'dataUpdatedAt' | 'showHoursTracker'>;
 
 // ===== Field mapping helpers =====
 
@@ -336,6 +345,8 @@ export async function loadAll(): Promise<PrototypeState> {
     queueUpdated: appState.data?.queue_updated ?? null,
     dockPallets: Number(appState.data?.dock_pallets ?? 0),
     dockUpdated: appState.data?.dock_updated ?? null,
+    // Missing column (migration 03 not run yet) or missing row → default OFF.
+    showHoursTracker: appState.data?.show_hours_tracker === true,
     dataUpdatedAt: appState.data?.data_updated_at ?? new Date(0).toISOString(),
   };
   markLoadSucceeded();  // we successfully read everything — persist is now allowed
@@ -347,7 +358,7 @@ export async function loadAll(): Promise<PrototypeState> {
 // Serialized queue: writeAll calls run STRICTLY sequentially via _writeQueue.
 // Without this, two bursts separated by >500ms could overlap their truncate+insert,
 // causing primary-key collisions and partial data loss.
-let _pending: Omit<PrototypeState, 'dataUpdatedAt'> | null = null;
+let _pending: WritableState | null = null;
 let _timer: ReturnType<typeof setTimeout> | null = null;
 let _inflight: Promise<void> | null = null;
 let _writeQueue: Promise<unknown> = Promise.resolve();
@@ -374,7 +385,7 @@ export function markLoadSucceeded(): void {
 
 // Chain writeAll calls onto a serial queue. Even if multiple bursts fire close together,
 // only one writeAll runs at a time — no truncate-vs-insert race.
-function _enqueueWrite(payload: Omit<PrototypeState, 'dataUpdatedAt'>): Promise<void> {
+function _enqueueWrite(payload: WritableState): Promise<void> {
   _queueDepth += 1;
   const task = _writeQueue
     .catch(() => {}) // prior errors don't block subsequent writes
@@ -391,7 +402,7 @@ function _enqueueWrite(payload: Omit<PrototypeState, 'dataUpdatedAt'>): Promise<
   return task as Promise<void>;
 }
 
-export async function saveAll(state: Omit<PrototypeState, 'dataUpdatedAt'>): Promise<void> {
+export async function saveAll(state: WritableState): Promise<void> {
   _pending = state;
   if (_timer) clearTimeout(_timer);
   _timer = setTimeout(() => {
@@ -418,7 +429,7 @@ export async function flushSaves(): Promise<void> {
   }
 }
 
-async function writeAll(state: Omit<PrototypeState, 'dataUpdatedAt'>): Promise<void> {
+async function writeAll(state: WritableState): Promise<void> {
   _saveInFlight = true;
   try {
     await _writeAllImpl(state);
@@ -428,7 +439,7 @@ async function writeAll(state: Omit<PrototypeState, 'dataUpdatedAt'>): Promise<v
   }
 }
 
-async function _writeAllImpl(state: Omit<PrototypeState, 'dataUpdatedAt'>): Promise<void> {
+async function _writeAllImpl(state: WritableState): Promise<void> {
   const sb = getSupabase();
 
   const eventRows = state.events.map((e, i) => eventToRow(e, i));
@@ -508,7 +519,7 @@ export async function resetAll(replaceWith?: Partial<PrototypeState>): Promise<v
     _timer = null;
   }
   _pending = null;
-  const next: Omit<PrototypeState, 'dataUpdatedAt'> = {
+  const next: WritableState = {
     events: replaceWith?.events ?? [],
     manualInbound: replaceWith?.manualInbound ?? [],
     posted: replaceWith?.posted ?? { 1: [], 2: [], 3: [] },
@@ -687,6 +698,30 @@ export async function setAppStateFields(partial: {
   mirrorLocalBackupHint();
 }
 
+// ----- App state (shared "Show hours tracker" toggle) -----
+// One app-wide boolean. There's no auth model, so "shared" means literally everyone:
+// flipping it here reflects in every other open browser on its next 10s poll.
+export async function getShowHoursTracker(): Promise<boolean> {
+  const sb = getSupabase();
+  const { data, error } = await sb
+    .from('app_state')
+    .select('show_hours_tracker')
+    .eq('id', 1)
+    .maybeSingle();
+  if (error) throw error;
+  return data?.show_hours_tracker === true;
+}
+
+export async function setShowHoursTracker(value: boolean): Promise<void> {
+  const sb = getSupabase();
+  const { error } = await sb
+    .from('app_state')
+    .update({ show_hours_tracker: !!value, data_updated_at: new Date().toISOString() })
+    .eq('id', 1);
+  if (error) throw error;
+  mirrorLocalBackupHint();
+}
+
 // ----- Realtime subscription -----
 // Subscribes to changes on all our tables. Calls `onChange()` when another client mutates anything.
 // Returns an unsubscribe function.
@@ -759,7 +794,7 @@ export async function getSnapshot(id: number): Promise<SnapshotRow | null> {
 }
 
 // Convert a snapshot payload (table-shape) back into prototype state-shape.
-function snapshotToState(snap: SnapshotRow): Omit<PrototypeState, 'dataUpdatedAt'> {
+function snapshotToState(snap: SnapshotRow): WritableState {
   const p = snap.payload;
   return {
     events: (p.events || []).map(eventFromRow),

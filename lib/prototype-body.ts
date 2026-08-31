@@ -1,5 +1,5 @@
 export const PROTOTYPE_BODY_HTML = `
-<div class="wrap" id="app">
+<div class="wrap hours-off" id="app">
   <header>
     <div class="brand">
       <h1>ARC Ops — Calendar &amp; Hours</h1>
@@ -13,6 +13,11 @@ export const PROTOTYPE_BODY_HTML = `
           <button data-role="viewer">Viewer</button>
         </div>
       </div>
+      <label class="hswitch" id="hoursToggle" title="Shared with everyone — reveals the Posted Hours, Inbound Hours, ARC Pallets and Completed ARCs panels for all users">
+        <input type="checkbox" id="hoursToggleCk">
+        <span class="track"></span>
+        <span>Show hours tracker</span>
+      </label>
       <div class="clock"><span class="t" id="clockT">--:--</span><span class="d" id="clockD">—</span></div>
       <div style="display:flex;gap:6px">
         <button class="act" id="printWeekBtn" title="Print the next 7 days as a clean list" style="font-size:11px;padding:6px 10px">🖶 Week</button>
@@ -31,9 +36,9 @@ export const PROTOTYPE_BODY_HTML = `
 
   <div class="tabs" id="tabs">
     <button data-tab="cal" class="on">Calendar</button>
-    <button data-tab="posted">Posted Hours (live)</button>
-    <button data-tab="inbound">Inbound Hours</button>
-    <button data-tab="completed" class="admin-only">Completed (admin)</button>
+    <button data-tab="posted" class="hours-only">Posted Hours (live)</button>
+    <button data-tab="inbound" class="hours-only">Inbound Hours</button>
+    <button data-tab="completed" class="admin-only hours-only">Completed (admin)</button>
   </div>
 
   <!-- CALENDAR -->
@@ -76,7 +81,7 @@ export const PROTOTYPE_BODY_HTML = `
   </div>
 
   <!-- POSTED -->
-  <div class="panel" id="panel-posted">
+  <div class="panel hours-only" id="panel-posted">
     <div class="card" style="margin-bottom:16px">
       <h2>Dock &amp; bid status</h2>
       <div id="dockSummary" class="metrics" style="grid-template-columns:repeat(4,1fr)"></div>
@@ -97,7 +102,7 @@ export const PROTOTYPE_BODY_HTML = `
   </div>
 
   <!-- INBOUND -->
-  <div class="panel" id="panel-inbound">
+  <div class="panel hours-only" id="panel-inbound">
     <div class="metrics" id="inboundMetrics"></div>
     <div class="card">
       <h2>Inbound hours (pending workload)</h2>
@@ -116,7 +121,7 @@ export const PROTOTYPE_BODY_HTML = `
   </div>
 
   <!-- COMPLETED -->
-  <div class="panel" id="panel-completed">
+  <div class="panel hours-only" id="panel-completed">
     <div class="card">
       <h2>Completed ARCs <span style="font-weight:400;color:var(--txt3);font-size:12px">— admin only</span></h2>
       <table id="completedTbl"></table>

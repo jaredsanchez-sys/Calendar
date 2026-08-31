@@ -109,6 +109,8 @@ let arcPallets={};
 const getArcPallets=(ship,arc)=>arcPallets[arcKey(ship,arc)]||0;
 let completed=[];
 let role='admin', calRef=new Date(today.getFullYear(),today.getMonth(),1), editingEvId=null;
+// Shared across every browser (app_state.show_hours_tracker). OFF = calendar only.
+let showHoursTracker=false;
 let promoteManualId=null;
 let linkedPlanId=null;
 let editingTruckArcs=[];  // ARC keys selected onto the truck while editing an outbound event
@@ -149,8 +151,32 @@ $('#roleToggle').addEventListener('click',e=>{
   renderAll();
 });
 
+// ===== Shared "Show hours tracker" toggle =====
+// One app-wide value in app_state — flipping it hides/reveals the Posted Hours,
+// Inbound Hours, ARC Pallets and Completed ARCs panels for EVERYONE, not just this
+// browser. Other tabs pick the change up on their next 10s poll.
+function applyHoursTracker(){
+  const app=$('#app'); if(!app)return;
+  app.classList.toggle('hours-off',!showHoursTracker);
+  const ck=$('#hoursToggleCk'); if(ck)ck.checked=showHoursTracker;
+  if(!showHoursTracker){
+    const open=$('#tabs button.on');
+    if(open&&open.dataset.tab!=='cal')switchTab('cal');
+  }
+}
+$('#hoursToggleCk')?.addEventListener('change',e=>{
+  showHoursTracker=e.target.checked;
+  applyHoursTracker();
+  db.setShowHoursTracker(showHoursTracker).catch(err=>{
+    // eslint-disable-next-line no-console
+    console.error('setShowHoursTracker failed',err);
+    alert('Could not save this setting for everyone. If the site was just deployed, supabase/03_show_hours_tracker.sql may not have been run yet — your view changed locally only.');
+  });
+});
+
 // ===== Tabs =====
 function switchTab(t){
+  if(!showHoursTracker&&t!=='cal')t='cal';  // the ops tabs don't exist while the tracker is hidden
   armedDel=null;  // clear any pending delete confirmation when leaving the tab
   $$('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));
   $$('.panel').forEach(p=>p.classList.remove('on'));
@@ -1417,6 +1443,7 @@ async function loadPersisted(){
     if(d.queueUpdated)queueUpdated=d.queueUpdated;
     if(typeof d.dockPallets==='number')dockPallets=d.dockPallets;
     if(d.dockUpdated)dockUpdated=d.dockUpdated;
+    showHoursTracker=d.showHoursTracker===true;
     if(d.dataUpdatedAt)dataUpdatedAt=d.dataUpdatedAt;
   }catch(e){
     // eslint-disable-next-line no-console
@@ -1454,6 +1481,7 @@ function bumpRefreshCounter(){
   const stampEl=$('#buildStamp');
   if(stampEl)stampEl.textContent=`build ${BUILD_VERSION}`;
   await loadPersisted();
+  applyHoursTracker();
   tickClock();
   renderAll();
   // ===== Focus-poll sync: pick up writes from other devices =====
@@ -1475,6 +1503,10 @@ function bumpRefreshCounter(){
       dockPallets = incoming.dockPallets;
       dockUpdated = incoming.dockUpdated;
       dataUpdatedAt = incoming.dataUpdatedAt;
+      if(incoming.showHoursTracker!==showHoursTracker){
+        showHoursTracker = incoming.showHoursTracker===true;
+        applyHoursTracker();
+      }
       renderAll();
     }catch(e){
       // eslint-disable-next-line no-console
