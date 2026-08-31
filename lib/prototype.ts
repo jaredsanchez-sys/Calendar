@@ -1,5 +1,6 @@
 // @ts-nocheck
 import * as db from './db';
+import * as tpole from './tentpole';
 import type { PrototypeState } from './db';
 
 let _initialized = false;
@@ -89,13 +90,14 @@ const TRUCK_PALLET_TARGET=28;  // pallets — comfortable max per truck
 const TRUCK_PALLET_MAX=30;     // pallets — hard ceiling; over this is too many
 // Within-day event sort priority (lower = higher on the tile / list).
 const evRankFor=e=>{
+  if(e.type==='tentpole')return -1;  // spans the whole range — always leads the day
   if(e.type==='shipment')return 0;
   if(e._bid)return 1;
   return {inbound:2,ob_sched:3,ib_tent:4,ob_tent:5}[e.type]??6;
 };
 // Category icons — meaning carried by shape, not just color (color-blind friendly).
 // ▼ inbound (arriving) · ▲ outbound (leaving) · ◆ shipment (in-house) · ● bid reminder
-const TYPE_ICON={inbound:'▼',ib_tent:'▽',ob_sched:'▲',ob_tent:'△',shipment:'◆'};
+const TYPE_ICON={inbound:'▼',ib_tent:'▽',ob_sched:'▲',ob_tent:'△',shipment:'◆',tentpole:'◈'};
 const iconFor=e=>e._bid?'●':(TYPE_ICON[e.type]||'');
 let arcPallets={};
 // seed: collect pallet value from each unique ARC once (the seed rows still carry .pallets; migrate then strip)
@@ -116,6 +118,7 @@ let nowOverride=null; // for live clock; null=real time
 const $=s=>document.querySelector(s);
 const $$=s=>document.querySelectorAll(s);
 const fmtNum=n=>n==null?'':(Math.round(n*100)/100).toString();
+const escH=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 
 // ===== Clock =====
 function getNow(){return nowOverride||new Date();}
@@ -159,12 +162,12 @@ $('#tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)
 // ===== Calendar =====
 const MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
 const DOW=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
-const TYPE_LABEL={inbound:'Inbound Scheduled',ib_tent:'Inbound Tentative',ob_tent:'Outbound Tentative',ob_sched:'Outbound Scheduled',shipment:'Shipment'};
+const TYPE_LABEL={inbound:'Inbound Scheduled',ib_tent:'Inbound Tentative',ob_tent:'Outbound Tentative',ob_sched:'Outbound Scheduled',shipment:'Shipment',tentpole:'Tent Pole'};
 // Inbound-class types carry L1/L2/L3 build hours and flow into Posted hours / the pallet pipeline.
 // "Shipment" is in-house inventory that's already on-site but still needs building — same math as inbound.
 const isInboundType=t=>t==='inbound'||t==='ib_tent'||t==='shipment';
 // Calendar filter state: which categories show, whether shipped trucks show, and a text query.
-const calFilter={cats:new Set(['inbound','ib_tent','ob_sched','ob_tent','shipment','_bid']),showShipped:true,q:''};
+const calFilter={cats:new Set(['inbound','ib_tent','ob_sched','ob_tent','shipment','tentpole','_bid']),showShipped:true,q:''};
 function passesFilter(e){
   const cat=e._bid?'_bid':e.type;
   if(!calFilter.cats.has(cat))return false;
@@ -181,14 +184,33 @@ function renderCal(){
   $('#calMonth').textContent=MONTHS[calRef.getMonth()]+' '+calRef.getFullYear();
   const first=new Date(calRef.getFullYear(),calRef.getMonth(),1);
   const start=new Date(first);start.setDate(1-first.getDay());
+  // Tent poles span a range, so they're resolved once for the whole grid rather than
+  // per-day. Colors are assigned globally so a pole keeps one color across every cell,
+  // and two poles that share any day never share a color.
+  const tentPoles=events.filter(e=>passesFilter(e)).map(e=>tpole.toTentPole(e)).filter(Boolean);
+  const tpColors=tpole.assignTentPoleColors(tentPoles);
   let html='';
   for(let i=0;i<42;i++){
     const d=new Date(start);d.setDate(start.getDate()+i);
+    const ds=iso(d);
     const dim=d.getMonth()!==calRef.getMonth();
-    const isToday=iso(d)===iso(today);
-    const dayEvents=events.filter(e=>e.date===iso(d)&&passesFilter(e)).slice().sort((a,b)=>evRankFor(a)-evRankFor(b));
-    html+=`<div class="cell ${dim?'dim':''} ${isToday?'today':''}" data-date="${iso(d)}">
+    const isToday=ds===iso(today);
+    // Tent poles draw as strips, never as tiles — same predicate as toTentPole so a
+    // legacy row flagged only by is_tent_pole doesn't slip through as a tile too.
+    const dayEvents=events.filter(e=>e.date===ds&&!tpole.toTentPole(e)&&passesFilter(e)).slice().sort((a,b)=>evRankFor(a)-evRankFor(b));
+    const dayPoles=tpole.polesForDate(tentPoles,ds);
+    const stripsHtml=dayPoles.length?`<div class="tp-strips">${dayPoles.map(tp=>{
+      const cont=tp.start!==ds;  // continuation day — same color, dialled back
+      const range=`${tp.start} → ${tp.end}`;
+      return `<div class="tp-strip tp-c${tpColors[tp.id]??0}${cont?' tp-cont':''}" data-tp="${tp.id}" title="Tent Pole: ${escH(tp.name)} · ${range}${tp.cutoff?' · cut-off '+tp.cutoff:''}">${cont?'':'◈ '}${escH(tp.name)}</div>`;
+    }).join('')}</div>`:'';
+    const cutoffHtml=tentPoles.filter(tp=>tp.cutoff===ds).map(tp=>
+      `<div class="tp-cutoff" data-tp="${tp.id}" title="${escH(tp.name)} — Amazon cut-off, tent pole starts ${tp.start}">${escH(tpole.cutoffLabel(tp.cutoff,tp.start))}</div>`
+    ).join('');
+    html+=`<div class="cell ${dim?'dim':''} ${isToday?'today':''}" data-date="${ds}">
+      ${stripsHtml}
       <div class="dnum">${d.getDate()}</div>
+      ${cutoffHtml}
       ${dayEvents.map(e=>{
         const isIB=isInboundType(e.type);
         const label=(isIB&&e.type!=='shipment')?((e.po&&e.po.trim())||e.ship||TYPE_LABEL[e.type]):(e.ship||TYPE_LABEL[e.type]);
@@ -206,6 +228,8 @@ $('#prevM').onclick=()=>{calRef.setMonth(calRef.getMonth()-1);renderCal();};
 $('#nextM').onclick=()=>{calRef.setMonth(calRef.getMonth()+1);renderCal();};
 $('#todayBtn').onclick=()=>{calRef=new Date(today.getFullYear(),today.getMonth(),1);renderCal();};
 $('#calGrid').addEventListener('click',e=>{
+  const tpEl=e.target.closest('[data-tp]');
+  if(tpEl){openEventView(+tpEl.dataset.tp);return;}
   const evEl=e.target.closest('.ev');
   if(evEl){const id=+evEl.dataset.ev;role==='admin'?openEvent(id):openEventView(id);return;}
   if(role!=='admin')return;
@@ -216,7 +240,7 @@ $('#addEventBtn').onclick=()=>openEvent(null,iso(today));
 
 // ===== Calendar filters =====
 function syncFilterBtnLabel(){
-  const allCats=['inbound','ib_tent','ob_sched','ob_tent','shipment','_bid'];
+  const allCats=['inbound','ib_tent','ob_sched','ob_tent','shipment','tentpole','_bid'];
   const allOn=allCats.every(c=>calFilter.cats.has(c));
   $('#fReset').textContent = allOn ? 'clear' : 'check all';
 }
@@ -235,7 +259,7 @@ $('#calFilters').addEventListener('click',e=>{
     renderCal();return;
   }
   if(e.target.id==='fReset'){
-    const allCats=['inbound','ib_tent','ob_sched','ob_tent','shipment','_bid'];
+    const allCats=['inbound','ib_tent','ob_sched','ob_tent','shipment','tentpole','_bid'];
     const allOn=allCats.every(c=>calFilter.cats.has(c));
     if(allOn){
       // everything's on → turn all categories OFF so you can pick just a few
@@ -288,16 +312,50 @@ $('#calGrid').addEventListener('drop',e=>{
 // ===== Event modal =====
 function syncTypeFields(){
   const t=$('#evType').value;
-  const isIB=isInboundType(t);
+  const isTP=t==='tentpole';
+  const isIB=!isTP&&isInboundType(t);
+  const isOB=!isTP&&!isIB;
   $$('.ib-fields').forEach(x=>x.style.display=isIB?'block':'none');
-  $$('.ob-fields').forEach(x=>x.style.display=isIB?'none':'block');
-  if(!isIB)renderTruckArcPicker();
-  $('#evShipLbl').textContent=isIB?'Shipment name':'Truck name';
-  $('#evShip').placeholder=isIB?'e.g. Mantis':'e.g. Truck A';
-  const swatchVar={inbound:'--inbound',ib_tent:'--ib-tent',ob_tent:'--ob-tent',ob_sched:'--ob-sched',shipment:'--shipment'}[t];
+  $$('.ob-fields').forEach(x=>x.style.display=isOB?'block':'none');
+  $$('.tp-fields').forEach(x=>x.style.display=isTP?'block':'none');
+  if(isOB)renderTruckArcPicker();
+  $('#evDateLbl').textContent=isTP?'Start date':'Date';
+  $('#evShipLbl').textContent=isTP?'Tent pole name':(isIB?'Shipment name':'Truck name');
+  $('#evShip').placeholder=isTP?'e.g. Black Friday':(isIB?'e.g. Mantis':'e.g. Truck A');
+  const swatchVar={inbound:'--inbound',ib_tent:'--ib-tent',ob_tent:'--ob-tent',ob_sched:'--ob-sched',shipment:'--shipment',tentpole:'--tp0'}[t];
   $('#evTypeSwatch').style.background=`var(${swatchVar})`;
   updateLinkField(isIB);
+  if(isTP)validateTpFields();else showTpMsg('');
 }
+
+// ===== Tent pole dialog helpers =====
+function showTpMsg(text,kind){
+  const box=$('#evTpMsg'); if(!box)return;
+  if(!text){box.style.display='none';box.textContent='';return;}
+  const isErr=kind==='error';
+  box.style.display='block';
+  box.style.background=isErr?'rgba(239,68,68,.12)':'rgba(245,158,11,.12)';
+  box.style.border=`0.5px solid ${isErr?'var(--danger)':'var(--warn)'}`;
+  box.style.color=isErr?'#fca5a5':'#fcd88a';
+  box.textContent=(isErr?'⚠ ':'')+text;
+}
+// Live feedback while the dates are being picked. Returns the validation result so
+// the save handler can reuse it (errors block, warnings don't).
+function validateTpFields(){
+  const v=tpole.validateTentPole({
+    name:$('#evShip').value.trim(),
+    start:$('#evDate').value,
+    end:$('#evEndDate').value,
+    cutoff:$('#evCutoffDate').value||null,
+  });
+  if(v.error)showTpMsg(v.error,'error');
+  else if(v.warning)showTpMsg(v.warning,'warn');
+  else showTpMsg('');
+  return v;
+}
+['#evDate','#evEndDate','#evCutoffDate'].forEach(sel=>{
+  $(sel)?.addEventListener('change',()=>{ if($('#evType').value==='tentpole')validateTpFields(); });
+});
 function updateLinkField(isIB){
   // Show the "link existing plan" picker only for inbound categories, only when promoting isn't active,
   // only when there are manual plans available, and only if this event isn't already linked.
@@ -327,7 +385,11 @@ $('#evLinkPlan').addEventListener('change',e=>{
 });
 $('#evType').addEventListener('change',syncTypeFields);
 function setObOptions(visible){
+  // Promoting a manual inbound row can only produce an inbound-class event, so the
+  // outbound and tent pole categories are taken off the menu.
   $$('#evType .ob-opt').forEach(o=>{o.hidden=!visible;o.disabled=!visible;});
+  const tp=$('#evType option[value="tentpole"]');
+  if(tp){tp.hidden=!visible;tp.disabled=!visible;}
 }
 // Build the checklist of completed ARCs available to load on THIS truck.
 // Shows: ARCs not on any truck (available) + ARCs already on this truck (so you can uncheck).
@@ -421,6 +483,9 @@ function openEvent(id,date){
   $('#evBOL').value=ev?(ev.bol||''):'';
   $('#evPalletsOB').value=ev&&ev.pallets!=null?ev.pallets:'';$('#evWeightOB').value=ev&&ev.weight!=null?ev.weight:'';
   $('#evNotes').value=ev?(ev.notes||''):'';
+  $('#evEndDate').value=ev&&ev.endDate?ev.endDate:'';
+  $('#evCutoffDate').value=ev&&ev.cutoffDate?ev.cutoffDate:'';
+  showTpMsg('');
   editingTruckArcs = ev&&Array.isArray(ev.truckArcs) ? ev.truckArcs.slice() : [];
   $('#evShipped').checked = !!(ev&&ev.shipped);
   renderTruckArcPicker();
@@ -436,6 +501,9 @@ function openEvent(id,date){
 }
 function openEventView(id){
   const ev=events.find(e=>e.id===id);if(!ev)return;
+  const tp=tpole.toTentPole(ev);
+  if(tp){openTentPoleView(ev,tp);return;}
+  $('#evViewEdit').style.display='none';
   const isIB=isInboundType(ev.type);
   const dateStr=ev.date?new Date(ev.date+'T00:00:00').toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'}):'';
   const has=v=>v!==null&&v!==undefined&&String(v).trim()!==''&&!(typeof v==='number'&&isNaN(v));
@@ -509,6 +577,36 @@ function openEventView(id){
   $('#evViewBody').innerHTML=lines.join('')||'<p style="color:var(--txt3)">No additional details.</p>';
   $('#evViewOverlay').classList.add('on');
 }
+// Tent pole detail card — same shell as the read-only event card, plus the range,
+// the cut-off, and a live status line.
+function openTentPoleView(ev,tp){
+  const pretty=d=>d?new Date(d+'T00:00:00').toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'}):'';
+  const row=(label,val)=>`<div style="display:flex;justify-content:space-between;gap:16px;padding:8px 0;border-bottom:0.5px solid var(--line)"><span style="color:var(--txt2);font-size:12px">${label}</span><span style="font-weight:500;text-align:right">${escH(val)}</span></div>`;
+  const days=tpole.daysBetween(tp.start,tp.end)+1;
+  const lines=[
+    row('Category','Tent Pole'),
+    row('Start date',pretty(tp.start)),
+    row('End date',pretty(tp.end)),
+    row('Length',`${days} day${days===1?'':'s'}`),
+  ];
+  if(tp.cutoff){
+    lines.push(`<div style="display:flex;justify-content:space-between;gap:16px;padding:8px 0;border-bottom:0.5px solid var(--line)"><span style="color:var(--txt2);font-size:12px">Cut-off date</span><span style="text-align:right"><span style="font-weight:500">${escH(pretty(tp.cutoff))}</span><br><span style="color:var(--warn);font-size:11.5px">${escH(tpole.cutoffLabel(tp.cutoff,tp.start))}</span></span></div>`);
+  }else{
+    lines.push(row('Cut-off date','— not set —'));
+  }
+  lines.push(`<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0"><span style="color:var(--txt2);font-size:12px">Status</span><span style="display:inline-flex;align-items:center;gap:6px;font-weight:600;color:var(--tp0)"><span style="width:7px;height:7px;border-radius:50%;background:var(--tp0)"></span>${escH(tpole.tentPoleStatus(tp,iso(getNow())))}</span></div>`);
+  $('#evViewTitle').textContent=tp.name;
+  $('#evViewBody').innerHTML=lines.join('');
+  const editBtn=$('#evViewEdit');
+  editBtn.style.display=role==='admin'?'block':'none';
+  editBtn.dataset.evId=String(ev.id);
+  $('#evViewOverlay').classList.add('on');
+}
+$('#evViewEdit').onclick=()=>{
+  const id=+$('#evViewEdit').dataset.evId;
+  $('#evViewOverlay').classList.remove('on');
+  if(role==='admin'&&id)openEvent(id);
+};
 $('#evViewClose').onclick=()=>$('#evViewOverlay').classList.remove('on');
 function openEventFromManual(manId){
   const m=manualInbound.find(x=>String(x.id)===String(manId));
@@ -524,16 +622,51 @@ function openEventFromManual(manId){
   $('#evL1').value=fmtNum(m.l1);$('#evL2').value=fmtNum(m.l2);$('#evL3').value=fmtNum(m.l3);
   $('#evPallets').value=m.pallets!=null?m.pallets:'';$('#evWeight').value=m.weight!=null?m.weight:'';
   $('#evBOL').value='';$('#evPalletsOB').value='';$('#evWeightOB').value='';$('#evNotes').value='';
+  $('#evEndDate').value='';$('#evCutoffDate').value='';showTpMsg('');
   $('#evDelete').style.display='none';
   syncTypeFields();
   $('#evOverlay').classList.add('on');
 }
 $('#evCancel').onclick=()=>{promoteManualId=null;linkedPlanId=null;$('#evOverlay').classList.remove('on');};
+// Tent poles carry a range instead of hours or a truck load, so they save down their
+// own path rather than threading three more branches through the main handler.
+function saveTentPole(){
+  const v=validateTpFields();
+  if(v.error)return;  // inline error is already showing
+  const data={
+    type:'tentpole',isTentPole:true,
+    date:$('#evDate').value,
+    endDate:$('#evEndDate').value,
+    cutoffDate:$('#evCutoffDate').value||null,
+    ship:$('#evShip').value.trim(),
+    po:null,l1:null,l2:null,l3:null,pallets:null,weight:null,
+    bol:null,notes:null,truckArcs:[],shipped:false,shippedAt:null,
+  };
+  if(editingEvId){
+    const ev=events.find(e=>e.id===editingEvId);
+    if(!ev)return;
+    Object.assign(ev,data);
+    delete ev._bid;
+    void db.upsertEvent(ev);
+  }else{
+    data.id=Date.now();
+    events.push(data);
+    void db.upsertEvent(data);
+  }
+  promoteManualId=null;linkedPlanId=null;
+  $('#evOverlay').classList.remove('on');renderAll();
+}
 $('#evSave').onclick=()=>{
-  const t=$('#evType').value;const isIB=isInboundType(t);
+  const t=$('#evType').value;
+  if(t==='tentpole'){saveTentPole();return;}
+  const isIB=isInboundType(t);
   const num=v=>v===''?null:parseFloat(v);
   if(!$('#evDate').value){alert('A date is required to place this on the calendar.');return;}
   const data={type:t,date:$('#evDate').value,ship:$('#evShip').value.trim()};
+  // Editing a tent pole into an ordinary category clears its range so the DB flag
+  // and the two dates don't linger on a row that isn't a tent pole any more.
+  const wasTP=editingEvId&&tpole.toTentPole(events.find(e=>e.id===editingEvId)||{id:0});
+  if(wasTP){data.isTentPole=false;data.endDate=null;data.cutoffDate=null;}
   if(isIB){data.po=$('#evPO').value.trim();data.l1=num($('#evL1').value)||0;data.l2=num($('#evL2').value)||0;data.l3=num($('#evL3').value)||0;data.pallets=num($('#evPallets').value);data.weight=num($('#evWeight').value);}
   else{data.bol=$('#evBOL').value.trim();data.weight=num($('#evWeightOB').value);data.notes=$('#evNotes').value.trim();
     // Truck assignment: which completed ARCs are loaded. Pallet count auto-sums from them.
@@ -1302,7 +1435,7 @@ function renderAll(){
 // Bump BUILD_VERSION every deploy so we can tell at a glance whether a client is on the
 // latest JS. Visible in the header next to "ARC Ops". If you don't see this version,
 // you're on cached old JS — hard-refresh.
-const BUILD_VERSION = '2026-06-18-v9-no-realtime';
+const BUILD_VERSION = '2026-08-31-v10-tentpoles';
 let _refreshCallCount = 0;
 let _lastRefreshLog = Date.now();
 function bumpRefreshCounter(){
@@ -1377,6 +1510,12 @@ $('#resetBtn').onclick=async ()=>{
 };
 // ===== Print views =====
 function eventPrintLine(e){
+  const tp=tpole.toTentPole(e);
+  if(tp){
+    const bits=[`${tp.start} → ${tp.end}`];
+    if(tp.cutoff)bits.push(`cut-off ${tp.cutoff} (${tpole.cutoffLabel(tp.cutoff,tp.start).replace('Cutoff — ','')})`);
+    return `<div class="pl"><span class="dot" style="background:var(--tp0)"></span><b>Tent Pole:</b> ${tp.name} — ${bits.join(' · ')}</div>`;
+  }
   const isIB=isInboundType(e.type);
   const cat=TYPE_LABEL[e.type]||(e._bid?'Submit Bid Package':'Event');
   const name=e.ship||'';
@@ -1396,7 +1535,7 @@ function eventPrintLine(e){
     if(e.shipped)bits.push('SHIPPED'+(e.shippedAt?' '+e.shippedAt:''));
   }
   const detail=bits.length?` — ${bits.join(' · ')}`:'';
-  return `<div class="pl"><span class="dot" style="background:${e._bid?'var(--bid)':`var(${({inbound:'--inbound',ib_tent:'--ib-tent',ob_tent:'--ob-tent',ob_sched:'--ob-sched',shipment:'--shipment'})[e.type]||'--txt2'})`}"></span><b>${cat}:</b> ${name}${detail}</div>`;
+  return `<div class="pl"><span class="dot" style="background:${e._bid?'var(--bid)':`var(${({inbound:'--inbound',ib_tent:'--ib-tent',ob_tent:'--ob-tent',ob_sched:'--ob-sched',shipment:'--shipment',tentpole:'--tp0'})[e.type]||'--txt2'})`}"></span><b>${cat}:</b> ${name}${detail}</div>`;
 }
 function openPrint(title,bodyHtml){
   const css=`<style>
@@ -1406,7 +1545,7 @@ function openPrint(title,bodyHtml){
     .pl{font-size:12px;padding:3px 0;display:flex;align-items:center;gap:7px}
     .dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:0 0 auto}
     .none{color:#999;font-size:11px;font-style:italic}
-    :root{--inbound:#dc2626;--ib-tent:#06b6d4;--ob-tent:#8d7b68;--ob-sched:#2563eb;--bid:#9333ea;--shipment:#16a34a;--txt2:#666}
+    :root{--inbound:#dc2626;--ib-tent:#06b6d4;--ob-tent:#8d7b68;--ob-sched:#2563eb;--bid:#9333ea;--shipment:#16a34a;--tp0:#e0b13a;--txt2:#666}
     table{border-collapse:collapse;width:100%} td{border:1px solid #ddd;vertical-align:top;padding:5px;width:14.28%;height:90px;font-size:10px}
     .dn{font-weight:700;font-size:11px;margin-bottom:3px} .me{margin:2px 0;padding-left:8px;position:relative}
     .me::before{content:"";position:absolute;left:0;top:4px;width:5px;height:5px;border-radius:50%}
@@ -1437,7 +1576,7 @@ function printMonth(){
     const day=new Date(y,m,dnum);
     const de=events.filter(e=>e.date===iso(day)).slice().sort((a,b)=>evRankFor(a)-evRankFor(b));
     const evHtml=de.map(e=>{
-      const color=e._bid?'var(--bid)':`var(${({inbound:'--inbound',ib_tent:'--ib-tent',ob_tent:'--ob-tent',ob_sched:'--ob-sched',shipment:'--shipment'})[e.type]||'--txt2'})`;
+      const color=e._bid?'var(--bid)':`var(${({inbound:'--inbound',ib_tent:'--ib-tent',ob_tent:'--ob-tent',ob_sched:'--ob-sched',shipment:'--shipment',tentpole:'--tp0'})[e.type]||'--txt2'})`;
       const lbl=(isInboundType(e.type)&&e.type!=='shipment')?((e.po&&e.po.trim())||e.ship):(e.ship||TYPE_LABEL[e.type]);
       return `<div class="me"><span style="position:absolute;left:0;top:4px;width:5px;height:5px;border-radius:50%;background:${color}"></span>${(!isInboundType(e.type)&&e.shipped)?'✓ ':''}${lbl||''}</div>`;
     }).join('');

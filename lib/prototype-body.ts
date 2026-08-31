@@ -56,6 +56,7 @@ export const PROTOTYPE_BODY_HTML = `
         <button class="fchip on" data-fcat="ob_sched">▲ Outbound</button>
         <button class="fchip on" data-fcat="ob_tent">△ Out Tent</button>
         <button class="fchip on" data-fcat="shipment">◆ Shipment</button>
+        <button class="fchip on" data-fcat="tentpole">◈ Tent Pole</button>
         <button class="fchip on" data-fcat="_bid">● Bid</button>
         <button class="fchip on" data-fhideshipped="1" title="Toggle whether shipped trucks show">Show shipped</button>
         <button class="fchip-reset" id="fReset" title="Reset all filters">clear</button>
@@ -68,6 +69,7 @@ export const PROTOTYPE_BODY_HTML = `
         <span><i class="dot" style="background:var(--ob-tent)"></i><span class="leg-ic">△</span>Outbound Tentative</span>
         <span><i class="dot" style="background:var(--shipment)"></i><span class="leg-ic">◆</span>Shipment</span>
         <span><i class="dot" style="background:var(--bid)"></i><span class="leg-ic">●</span>Submit Bid Package</span>
+        <span><i class="dot" style="background:var(--tp0)"></i><span class="leg-ic">◈</span>Tent Pole (multi-day)</span>
       </div>
       <p class="note">Click any day to add an event (admin). Click an event to edit, promote status, or move its date. Drag a tile to another day to reschedule.</p>
     </div>
@@ -136,10 +138,21 @@ export const PROTOTYPE_BODY_HTML = `
           <option value="ob_tent" class="ob-opt" style="background:rgba(141,123,104,.18)">Outbound Tentative</option>
           <option value="ob_sched" class="ob-opt" style="background:rgba(37,99,235,.16)">Outbound Scheduled</option>
           <option value="shipment" style="background:rgba(22,163,74,.16)">Shipment (in-house)</option>
+          <option value="tentpole" style="background:rgba(224,177,58,.18)">Tent Pole</option>
         </select>
       </div>
     </div>
-    <div class="field"><label>Date</label><input type="date" id="evDate"></div>
+    <div class="field"><label id="evDateLbl">Date</label><input type="date" id="evDate"></div>
+    <!-- tent pole fields -->
+    <div class="tp-fields" style="display:none">
+      <div class="field"><label>End date</label><input type="date" id="evEndDate">
+        <div class="hint">Inclusive — the tent pole shows on every day from the start date through this one.</div>
+      </div>
+      <div class="field"><label>Cut-off date <span style="color:var(--txt3)">(Amazon)</span></label><input type="date" id="evCutoffDate">
+        <div class="hint">Usually before the start date. The cut-off day gets its own badge on the calendar.</div>
+      </div>
+      <div id="evTpMsg" style="display:none;font-size:11.5px;border-radius:8px;padding:8px 10px;margin-bottom:14px"></div>
+    </div>
     <div id="evLinkedBanner" style="display:none;background:rgba(6,182,212,.12);border:0.5px solid var(--ib-tent);border-radius:8px;padding:8px 12px;margin-bottom:12px;font-size:12.5px;color:var(--inbound-t);display:none;align-items:center;justify-content:space-between;gap:10px">
       <span><span aria-hidden="true">🔗</span> <span id="evLinkedText"></span></span>
       <button class="act" id="evUnlinkBtn" style="font-size:11px;padding:4px 10px;white-space:nowrap">Unlink</button>
@@ -189,6 +202,7 @@ export const PROTOTYPE_BODY_HTML = `
     <h3 id="evViewTitle">Event details</h3>
     <div id="evViewBody"></div>
     <div class="modal-actions" style="border-top:none;padding-top:6px">
+      <button class="act" id="evViewEdit" style="margin-right:auto;display:none">Edit</button>
       <button class="act primary" id="evViewClose">Close</button>
     </div>
   </div>

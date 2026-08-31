@@ -4,6 +4,9 @@
     --inbound:#dc2626; --inbound-t:#22d3ee; --ib-tent:#06b6d4;
     --ob-tent:#8d7b68; --ob-sched:#2563eb; --bid:#9333ea; --shipment:#16a34a;
     --accent:#e5532e; --danger:#ef4444; --ok:#10b981; --warn:#f59e0b;
+    /* Tent poles — deliberately muted next to the saturated event-type colors above,
+       so a multi-day range reads as background context rather than another event. */
+    --tp0:#e0b13a; --tp1:#e06fa8; --tp2:#57c9a5; --tp3:#8b9dd8; --tp4:#d98b5f;
     --radius:10px;
   }
   *{box-sizing:border-box;margin:0;padding:0}
@@ -51,6 +54,17 @@
   .ev[draggable="true"]{cursor:grab}
   .ev-ic{font-size:8px;margin-right:3px;opacity:.85;vertical-align:middle}
   .leg-ic{font-size:9px;margin-right:4px;color:var(--txt2)}
+  /* tent poles — a strip across the top of every covered day cell */
+  .tp-strips{display:flex;flex-direction:column;gap:2px;margin-bottom:4px}
+  .tp-strip{font-size:9.5px;font-weight:600;letter-spacing:.01em;line-height:1.5;border-radius:4px;padding:1px 5px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-left:3px solid}
+  .tp-strip.tp-c0{background:rgba(224,177,58,.18);border-color:var(--tp0);color:#f3d791}
+  .tp-strip.tp-c1{background:rgba(224,111,168,.18);border-color:var(--tp1);color:#f4b6d2}
+  .tp-strip.tp-c2{background:rgba(87,201,165,.18);border-color:var(--tp2);color:#a9e8d3}
+  .tp-strip.tp-c3{background:rgba(139,157,216,.20);border-color:var(--tp3);color:#c3ceec}
+  .tp-strip.tp-c4{background:rgba(217,139,95,.18);border-color:var(--tp4);color:#eec2a7}
+  .tp-strip.tp-cont{opacity:.78}
+  .tp-cutoff{font-size:9.5px;font-weight:700;line-height:1.5;border-radius:4px;padding:1px 5px;margin-bottom:4px;background:rgba(245,158,11,.14);border:1px dashed var(--warn);color:#fcd88a;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tp-cutoff:hover{background:rgba(245,158,11,.24)}
   .fchip{font-size:11px;padding:4px 9px;border-radius:14px;border:1px solid var(--line);background:var(--surface2);color:var(--txt3);cursor:pointer}
   .fchip.on{background:rgba(124,108,255,.14);border-color:var(--accent);color:var(--txt)}
   .fchip-reset{font-size:11px;padding:4px 8px;border-radius:14px;border:none;background:none;color:var(--txt3);cursor:pointer;text-decoration:underline}
