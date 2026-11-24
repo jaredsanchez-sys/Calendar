@@ -550,13 +550,13 @@ export async function upsertEvent(e: PrototypeEvent, sortOrder?: number): Promis
   const sb = getSupabase();
   const row = eventToRow(e, sortOrder ?? 0);
   const { error } = await sb.from('events').upsert(row, { onConflict: 'id' });
-  if (error) throw error;
+  if (error) throw reportWriteFailure(error);
   mirrorLocalBackupHint();
 }
 export async function deleteEvent(id: number): Promise<void> {
   const sb = getSupabase();
   const { error } = await sb.from('events').delete().eq('id', id);
-  if (error) throw error;
+  if (error) throw reportWriteFailure(error);
   mirrorLocalBackupHint();
 }
 export async function upsertEvents(events: PrototypeEvent[]): Promise<void> {
@@ -564,7 +564,7 @@ export async function upsertEvents(events: PrototypeEvent[]): Promise<void> {
   const sb = getSupabase();
   const rows = events.map((e, i) => eventToRow(e, i));
   const { error } = await sb.from('events').upsert(rows, { onConflict: 'id' });
-  if (error) throw error;
+  if (error) throw reportWriteFailure(error);
   mirrorLocalBackupHint();
 }
 
@@ -573,22 +573,24 @@ export async function upsertManualInbound(m: ManualInbound, sortOrder?: number):
   const sb = getSupabase();
   const row = manualToRow(m, sortOrder ?? 0);
   const { error } = await sb.from('manual_inbound').upsert(row, { onConflict: 'id' });
-  if (error) throw error;
+  if (error) throw reportWriteFailure(error);
   mirrorLocalBackupHint();
 }
 export async function deleteManualInbound(id: number): Promise<void> {
   const sb = getSupabase();
   const { error } = await sb.from('manual_inbound').delete().eq('id', id);
-  if (error) throw error;
+  if (error) throw reportWriteFailure(error);
   mirrorLocalBackupHint();
 }
 export async function setManualInboundOrder(orderedIds: number[]): Promise<void> {
   if (!orderedIds.length) return;
   const sb = getSupabase();
   // One PATCH per row — surgical and conflict-free.
-  await Promise.all(orderedIds.map((id, i) =>
+  const results = await Promise.all(orderedIds.map((id, i) =>
     sb.from('manual_inbound').update({ sort_order: i }).eq('id', id)
   ));
+  const failed = results.find((r) => r.error);
+  if (failed) throw reportWriteFailure(failed.error);
   mirrorLocalBackupHint();
 }
 
@@ -604,34 +606,36 @@ export async function upsertPostedRow(
     hrs: Number(r.hrs ?? 0), done: !!r.done, sort_order: sortOrder,
   };
   const { error } = await sb.from('posted_rows').upsert(row, { onConflict: 'id' });
-  if (error) throw error;
+  if (error) throw reportWriteFailure(error);
   mirrorLocalBackupHint();
 }
 export async function deletePostedRow(id: string): Promise<void> {
   const sb = getSupabase();
   const { error } = await sb.from('posted_rows').delete().eq('id', id);
-  if (error) throw error;
+  if (error) throw reportWriteFailure(error);
   mirrorLocalBackupHint();
 }
 export async function deletePostedRowsByArc(ship: string, arc: string): Promise<void> {
   const sb = getSupabase();
   const { error } = await sb.from('posted_rows').delete().eq('ship', ship).eq('arc', arc);
-  if (error) throw error;
+  if (error) throw reportWriteFailure(error);
   mirrorLocalBackupHint();
 }
 export async function setPostedRowOrder(line: 1 | 2 | 3, orderedIds: string[]): Promise<void> {
   if (!orderedIds.length) return;
   const sb = getSupabase();
-  await Promise.all(orderedIds.map((id, i) =>
+  const results = await Promise.all(orderedIds.map((id, i) =>
     sb.from('posted_rows').update({ sort_order: i, line }).eq('id', id)
   ));
+  const failed = results.find((r) => r.error);
+  if (failed) throw reportWriteFailure(failed.error);
   mirrorLocalBackupHint();
 }
 export async function renamePostedArc(oldShip: string, oldArc: string, newShip: string, newArc: string): Promise<void> {
   const sb = getSupabase();
   const { error } = await sb.from('posted_rows').update({ ship: newShip, arc: newArc })
     .eq('ship', oldShip).eq('arc', oldArc);
-  if (error) throw error;
+  if (error) throw reportWriteFailure(error);
   mirrorLocalBackupHint();
 }
 
@@ -639,13 +643,13 @@ export async function renamePostedArc(oldShip: string, oldArc: string, newShip: 
 export async function setArcPalletsCount(arcKey: string, pallets: number): Promise<void> {
   const sb = getSupabase();
   const { error } = await sb.from('arc_pallets').upsert({ arc_key: arcKey, pallets: Number(pallets) || 0 }, { onConflict: 'arc_key' });
-  if (error) throw error;
+  if (error) throw reportWriteFailure(error);
   mirrorLocalBackupHint();
 }
 export async function deleteArcPalletsByKey(arcKey: string): Promise<void> {
   const sb = getSupabase();
   const { error } = await sb.from('arc_pallets').delete().eq('arc_key', arcKey);
-  if (error) throw error;
+  if (error) throw reportWriteFailure(error);
   mirrorLocalBackupHint();
 }
 
@@ -654,27 +658,27 @@ export async function addCompleted(c: CompletedArc, sortOrder: number): Promise<
   const sb = getSupabase();
   const row = completedToRow(c, sortOrder);
   const { data, error } = await sb.from('completed_arcs').insert(row).select('id').single();
-  if (error) throw error;
+  if (error) throw reportWriteFailure(error);
   mirrorLocalBackupHint();
   return Number((data as { id: number }).id);
 }
 export async function updateCompletedShipped(dbId: number, shipped: boolean, shippedAt: string | null): Promise<void> {
   const sb = getSupabase();
   const { error } = await sb.from('completed_arcs').update({ shipped, shipped_at: shippedAt }).eq('id', dbId);
-  if (error) throw error;
+  if (error) throw reportWriteFailure(error);
   mirrorLocalBackupHint();
 }
 export async function deleteCompleted(dbId: number): Promise<void> {
   const sb = getSupabase();
   const { error } = await sb.from('completed_arcs').delete().eq('id', dbId);
-  if (error) throw error;
+  if (error) throw reportWriteFailure(error);
   mirrorLocalBackupHint();
 }
 export async function renameCompletedArc(oldShip: string, oldArc: string, newShip: string, newArc: string, newArcK: string): Promise<void> {
   const sb = getSupabase();
   const { error } = await sb.from('completed_arcs').update({ ship: newShip, arc: newArc, arc_k: newArcK })
     .eq('ship', oldShip).eq('arc', oldArc);
-  if (error) throw error;
+  if (error) throw reportWriteFailure(error);
   mirrorLocalBackupHint();
 }
 
@@ -694,7 +698,7 @@ export async function setAppStateFields(partial: {
   if (Object.keys(row).length === 0) return;
   row.data_updated_at = new Date().toISOString();
   const { error } = await sb.from('app_state').update(row).eq('id', 1);
-  if (error) throw error;
+  if (error) throw reportWriteFailure(error);
   mirrorLocalBackupHint();
 }
 
@@ -718,7 +722,7 @@ export async function setShowHoursTracker(value: boolean): Promise<void> {
     .from('app_state')
     .update({ show_hours_tracker: !!value, data_updated_at: new Date().toISOString() })
     .eq('id', 1);
-  if (error) throw error;
+  if (error) throw reportWriteFailure(error);
   mirrorLocalBackupHint();
 }
 
@@ -740,6 +744,16 @@ export function subscribeToChanges(onChange: () => void): () => void {
 
 // Tells the client layer it should refresh its localStorage backup (if used). No-op on its own here;
 // prototype.ts wraps this in an event so it can call its own localStorage backup function.
+// Every surgical write is fire-and-forget from the UI (`void db.x()`), so a rejected write
+// used to vanish silently: the change stayed on screen and disappeared on refresh.
+// Broadcast failures so the UI can tell the user the change did NOT save.
+export function reportWriteFailure(err: unknown): unknown {
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    try { window.dispatchEvent(new CustomEvent('arc-ops-save-failed', { detail: err })); } catch { /* ignore */ }
+  }
+  return err;
+}
+
 function mirrorLocalBackupHint(): void {
   if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
     try { window.dispatchEvent(new Event('arc-ops-state-changed')); } catch { /* ignore */ }

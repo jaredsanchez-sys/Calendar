@@ -890,6 +890,7 @@ function dockStatusLabel(p){
 const BID_MARKER_ID = -1;
 function syncBidMarker(){
   if(role!=='admin')return;  // only admin's session manages the marker (avoids cross-viewer dupes)
+  if(!db.isReadyToWrite())return;  // never derive + write a marker from unloaded/demo data
   const hadMarker = events.some(e=>e._bid);
   // remove any existing auto-marker locally (we'll re-push the fresh one below if needed)
   events=events.filter(e=>!e._bid);
@@ -1431,6 +1432,42 @@ function persist(){ backupToLocalStorage(); dataUpdatedAt = new Date().toISOStri
 if(typeof window!=='undefined'){
   window.addEventListener('arc-ops-state-changed',()=>{ backupToLocalStorage(); dataUpdatedAt = new Date().toISOString(); });
 }
+// ===== DB status UI =====
+// Load failure: full-screen block. Without it, the page fell back to the hardcoded demo
+// data and looked like an "old snapshot" — and any edit made there could not be trusted.
+function showLoadBlock(detail){
+  let el=document.getElementById('dbLoadBlock');
+  if(!el){
+    el=document.createElement('div');
+    el.id='dbLoadBlock';
+    el.style.cssText='position:fixed;inset:0;z-index:99999;background:rgba(15,15,20,.92);color:#fff;display:flex;align-items:center;justify-content:center;padding:24px;font-family:-apple-system,Segoe UI,Roboto,sans-serif';
+    document.body.appendChild(el);
+  }
+  el.innerHTML=`<div style="max-width:520px;text-align:center;line-height:1.5">
+    <div style="font-size:20px;font-weight:600;margin-bottom:10px">Can't reach the ARC Ops database</div>
+    <div style="font-size:14px;opacity:.9">Your saved data is safe on the server — it just can't be loaded right now.
+    Don't import or edit anything yet. This page retries every 10 seconds and will unlock by itself when the connection is back.</div>
+    <div style="font-size:11px;opacity:.55;margin-top:14px">${String(detail||'').replace(/[<>&]/g,'')}</div>
+  </div>`;
+}
+function hideLoadBlock(){ const el=document.getElementById('dbLoadBlock'); if(el)el.remove(); }
+// Save failure: persistent red banner. Edits are fire-and-forget, so before this a failed
+// write stayed on screen and silently disappeared on the next refresh.
+function showSaveFailed(err){
+  let el=document.getElementById('dbSaveFailed');
+  if(!el){
+    el=document.createElement('div');
+    el.id='dbSaveFailed';
+    el.style.cssText='position:fixed;top:0;left:0;right:0;z-index:99998;background:#b91c1c;color:#fff;padding:10px 16px;font:500 13px -apple-system,Segoe UI,Roboto,sans-serif;display:flex;gap:12px;align-items:center;justify-content:center';
+    document.body.appendChild(el);
+  }
+  const msg=String((err&&(err.message||err.code))||err||'unknown error').replace(/[<>&]/g,'');
+  el.innerHTML=`<span>⚠ A change did NOT save to the database (${msg}). Reload to see what is actually saved before editing more.</span>
+    <button onclick="location.reload()" style="background:#fff;color:#b91c1c;border:0;border-radius:4px;padding:4px 10px;font-weight:600;cursor:pointer">Reload</button>`;
+}
+if(typeof window!=='undefined'){
+  window.addEventListener('arc-ops-save-failed',(ev)=>showSaveFailed(ev.detail));
+}
 async function loadPersisted(){
   try{
     const d = await db.loadAll();
@@ -1448,6 +1485,9 @@ async function loadPersisted(){
   }catch(e){
     // eslint-disable-next-line no-console
     console.error('loadPersisted failed', e);
+    // Never show the hardcoded demo data in place of real data.
+    events=[];manualInbound=[];posted={1:[],2:[],3:[]};completed=[];arcPallets={};
+    showLoadBlock(e&&(e.message||e.code));
   }
 }
 function renderAll(){
@@ -1462,7 +1502,7 @@ function renderAll(){
 // Bump BUILD_VERSION every deploy so we can tell at a glance whether a client is on the
 // latest JS. Visible in the header next to "ARC Ops". If you don't see this version,
 // you're on cached old JS — hard-refresh.
-const BUILD_VERSION = '2026-08-31-v10-tentpoles';
+const BUILD_VERSION = '2026-11-24-v11-save-guard';
 let _refreshCallCount = 0;
 let _lastRefreshLog = Date.now();
 function bumpRefreshCounter(){
@@ -1490,9 +1530,11 @@ function bumpRefreshCounter(){
     if(isTypingPosted()||dragActive)return;
     if(db.isSyncBusy())return;  // a local save is debounced/in-flight/just-finished — don't stomp it
     try{
+      const wasBlocked = !db.isReadyToWrite();  // initial load failed — must apply whatever we get
       const incoming = await db.loadAll();
+      hideLoadBlock();
       if(!incoming.dataUpdatedAt)return;
-      if(incoming.dataUpdatedAt <= dataUpdatedAt)return;
+      if(!wasBlocked && incoming.dataUpdatedAt <= dataUpdatedAt)return;
       events = incoming.events;
       manualInbound = incoming.manualInbound;
       posted = incoming.posted;
@@ -1632,7 +1674,25 @@ $('#exportBtn').onclick=()=>{
   document.body.appendChild(a);a.click();a.remove();
   URL.revokeObjectURL(url);
 };
-$('#importBtn').onclick=()=>$('#importFile').click();
+$('#importBtn').onclick=()=>{
+  if(!db.isReadyToWrite()){alert("The database isn't reachable right now, so an import can't be saved. Nothing was changed — try again once the page loads normally.");return;}
+  $('#importFile').click();
+};
+// Import / Auto-restore must WRITE the full state to Supabase. They used to call only
+// db.flushSaves(), which flushes a pending debounced save — and there never was one, so
+// the import only lived in this tab and a refresh brought the old data back.
+async function saveFullState(label){
+  try{
+    await db.resetAll({events,manualInbound,posted,completed,arcPallets,queueCount,queueUpdated,dockPallets,dockUpdated});
+    dataUpdatedAt=new Date().toISOString();
+    backupToLocalStorage();
+    alert(label+' complete — saved to the database.');
+  }catch(err){
+    // eslint-disable-next-line no-console
+    console.error(label+' save failed',err);
+    alert(label+' did NOT save: '+((err&&err.message)||err)+'\n\nReload the page. If data looks wrong, use Snapshots to restore, or import your file again.');
+  }
+}
 // ===== Server-side snapshots: time-travel restore =====
 $('#snapshotsBtn').onclick=async ()=>{
   $('#snapList').innerHTML='Loading…';
@@ -1672,6 +1732,7 @@ $('#snapList').addEventListener('click',async e=>{
 $('#autoRestoreBtn').onclick=async ()=>{
   let raw;
   try{raw=localStorage.getItem(LS_BACKUP_KEY);}catch(e){raw=null;}
+  if(!db.isReadyToWrite()){alert("The database isn't reachable right now, so a restore can't be saved. Nothing was changed.");return;}
   if(!raw){alert('No auto-saved snapshot found in this browser yet. Auto-backup happens every time you make a change.');return;}
   let d;
   try{d=JSON.parse(raw);}catch(err){alert('Auto-backup is corrupt — cannot restore.');return;}
@@ -1688,8 +1749,7 @@ $('#autoRestoreBtn').onclick=async ()=>{
   if(typeof d.dockPallets==='number')dockPallets=d.dockPallets;
   if(d.dockUpdated)dockUpdated=d.dockUpdated;
   renderAll();
-  await db.flushSaves();
-  alert('Auto-restore complete.');
+  await saveFullState('Auto-restore');
 };
 $('#importFile').onchange=e=>{
   const file=e.target.files[0];if(!file)return;
@@ -1732,7 +1792,7 @@ $('#importFile').onchange=e=>{
     renderAll();
     // Force the restored state to disk RIGHT NOW — don't wait for the debounce
     // timer (which could be paused by the alert() below or out-raced by a refresh).
-    db.flushSaves().then(()=>alert('Import complete.'));
+    void saveFullState('Import');
   };
   reader.readAsText(file);
 };
