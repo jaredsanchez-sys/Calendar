@@ -208,9 +208,9 @@ describe('Line Hours tab — tables present', () => {
     expect(bar!.textContent).toMatch(/^(\d+\.\dh)?$/);
     // Tapping it shows the detail line.
     click(bar!);
-    expect($('#lhTapInfo')!.textContent).toContain('Line 2');
-    expect($('#lhTapInfo')!.textContent).toContain('Dasher');
-    expect($('#lhTapInfo')!.textContent).toContain('left');
+    expect(($('#lhPop') as HTMLElement).style.display).toBe('block');
+    expect($('#lhPop')!.textContent).toContain('Line 2');
+    expect($('#lhPop')!.textContent).toContain('Dasher');
   });
 
   it('an incoming item can be saved with arrival unknown and stays off the calendar', async () => {
