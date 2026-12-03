@@ -173,45 +173,24 @@ describe('scheduleLane', () => {
     expect(scheduleLane([item], 2, now).some((s) => s.itemId === 'd1')).toBe(true);
   });
 
-  it('an exhausted, unconfirmed Current segment runs only from run-out to now, then frees the line', () => {
+  it('Current hours never count down: what was typed is what is scheduled, starting at now', () => {
     const now = laTime(2026, 1, 5, 12, 0); // Monday noon
-    const current = mkItem({
-      id: 'c1',
-      type: 'Current',
-      hours: { 1: 1 }, // 1h, typed at 7:00 — long since burned through by noon
-      updatedAt: laTime(2026, 1, 5, 7, 0).toISOString(),
-    });
-    const incoming = mkItem({
-      id: 'next',
-      type: 'PO',
-      date: laTime(2026, 1, 1, 7, 0).toISOString(), // ready well before now
-      hours: { 1: 1 },
-    });
-    const segs = scheduleLane([current, incoming], 1, now);
-    expect(segs[0].kind).toBe('unconfirmed');
-    expect(segs[0].itemId).toBe('c1');
-    expect(segs[0].end.getTime()).toBe(now.getTime()); // never projected past now
-    // Nothing queued behind it is pushed out — it starts right at now.
-    expect(segs[1].kind).toBe('work');
-    expect(segs[1].itemId).toBe('next');
-    expect(segs[1].start.getTime()).toBe(now.getTime());
+    const a = mkItem({ id: 'a', type: 'Current', hours: { 1: 2 }, updatedAt: laTime(2026, 1, 5, 7, 0).toISOString() });
+    const b = mkItem({ id: 'b', type: 'Current', hours: { 1: 1 }, updatedAt: laTime(2026, 1, 5, 7, 0).toISOString() });
+    const segs = scheduleLane([a, b], 1, now).filter((sg) => sg.kind !== 'gap');
+    expect(segs.map((sg) => [sg.itemId, sg.kind, sg.hours])).toEqual([
+      ['a', 'work', 2],
+      ['b', 'work', 1],
+    ]);
+    expect(segs[0].start.getTime()).toBe(now.getTime());
+    expect(segs[1].start.getTime()).toBe(segs[0].end.getTime()); // one at a time, back to back
   });
 });
 
-describe('remainingHours — burn-down', () => {
-  it('not confirmed burn-down: 12h typed at 7:00 leaves exactly 6h at 2:00 PM', () => {
-    // Spec's illustrative "~5.8h" assumes all four M-Th breaks (60 min total)
-    // are already behind us by 2:00 PM. But the 1:50-2:00 PM break ends
-    // exactly AT 2:00 PM, so by the same break-skipping rules as
-    // calcFinish/advanceWithinDay, only 6h of work (not 6h10m) has actually
-    // elapsed by then — leaving exactly 6h, not 5.8h. (Same kind of
-    // discrepancy already called out in tests/schedule.test.ts for
-    // calcFinish; the verified engine is authoritative over the spec's
-    // rough illustration.)
-    const updatedAt = laTime(2026, 1, 5, 7, 0); // Monday 7:00
-    const now = laTime(2026, 1, 5, 14, 0); // Monday 2:00 PM
-    const item = mkItem({ id: 'c1', type: 'Current', hours: { 1: 12 }, updatedAt: updatedAt.toISOString() });
-    expect(remainingHours(item, 1, now)).toBe(6);
+describe('remainingHours — manual only', () => {
+  it('Current hours stay at what was typed, however long ago', () => {
+    const item = mkItem({ id: 'c1', type: 'Current', hours: { 1: 12 }, updatedAt: laTime(2026, 1, 5, 7, 0).toISOString() });
+    expect(remainingHours(item, 1, laTime(2026, 1, 7, 14, 0))).toBe(12);
   });
 
   it('a PO/Scrape item does not burn down — its hours are a static remaining estimate', () => {
