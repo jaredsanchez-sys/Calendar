@@ -268,6 +268,41 @@ describe('Line Hours tab — tables present', () => {
     spy.mockRestore();
   });
 
+  it('Days off: adding an all-lines day blacks out every line that day', async () => {
+    lineHoursResult = () => Promise.resolve(seedState());
+    await boot();
+    switchToLineHours();
+    click($('#lhDaysOff')!);
+    expect($('#lhOffOverlay')!.classList.contains('on')).toBe(true);
+    setVal($('#lhoLabel')!, 'Holiday');
+    setVal($('#lhoFrom')!, '2026-11-17');
+    click($('#lhoAdd')!);
+    expect($('#lhoErr')!.textContent).toBe('');
+    expect($$('[data-lh-day="2026-11-17"] .lh-off').length).toBe(4);
+    expect($('[data-lh-day="2026-11-17"] .lh-offtag')!.textContent).toBe('Holiday');
+    expect($('#lhOffList')!.textContent).toContain('Holiday');
+    expect($$('[data-lh-day="2026-11-18"] .lh-off').length).toBe(0);
+    click($('#lhOffList [data-lh-del-off]')!);
+    expect($$('[data-lh-day="2026-11-17"] .lh-off').length).toBe(0);
+  });
+
+  it('Days off: one line, part of a day', async () => {
+    lineHoursResult = () => Promise.resolve(seedState());
+    await boot();
+    switchToLineHours();
+    click($('#lhDaysOff')!);
+    setVal($('#lhoFrom')!, '2026-11-18');
+    check($('#lhoAllDay')!, false);
+    setVal($('#lhoStart')!, '12:00');
+    setVal($('#lhoEnd')!, '16:00');
+    check($('#lhoAll')!, false);
+    check($('[data-lh-oline="3"]')!, true);
+    click($('#lhoAdd')!);
+    expect($$('[data-lh-day="2026-11-18"] .lh-off').length).toBe(1);
+    expect($('[data-lh-day="2026-11-18"] [data-lh-line="3"] .lh-off')).not.toBeNull();
+    expect($('[data-lh-day="2026-11-18"] .lh-offtag')).toBeNull();
+  });
+
   it('managing the name list adds and removes a person via the db surgical writes', async () => {
     lineHoursResult = () => Promise.resolve(seedState());
     await boot();

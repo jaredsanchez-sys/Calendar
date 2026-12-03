@@ -122,6 +122,7 @@ let nowOverride=null; // for live clock; null=real time
 // ===== Line Hours tab state (separate tables — supabase/04_line_hours.sql) =====
 let lhItems=[];
 let lhPeople=[];
+let lhBlackouts=[];
 let lhAvailable=false;      // false until loadLineHours() confirms the tables exist
 let lhMonthRef=null;        // {year,month} shown on the Line Hours calendar; null = this month
 let lhEditingAs='';         // not persisted — just stamps updatedBy on this browser's edits
@@ -1441,6 +1442,11 @@ async function loadLineHours(){
     lhPeople=d.people;
     lhAvailable=true;
     if(!lhPeople.includes(lhEditingAs))lhEditingAs=lhPeople[0]||'';
+    // Days off live in their own table; if it's missing (or the db layer is an older stub) the
+    // calendar just runs with no blackouts.
+    try{lhBlackouts=await db.loadLineHoursBlackouts();}catch(e2){lhBlackouts=[];}
+    if(!Array.isArray(lhBlackouts))lhBlackouts=[];
+    LH.setBlackouts(lhBlackouts);
   }catch(e){
     lhAvailable=false;
     if(!e||e.name!=='LineHoursTablesMissingError'){
@@ -1604,8 +1610,14 @@ function lhLinePlan(line){
   return `<div class="lh-pop-h" style="--c:var(--lh${line})"><span class="lh-pop-dot"></span><b>Line ${line}</b><span class="lh-dim">${total.toFixed(1)}h planned</span><button class="icon" data-lh-popclose title="Close">✕</button></div>
   ${rows.length?`<table class="lh-pop-t"><thead><tr><th>Shipment</th><th>Hours</th><th>Start</th><th>Done</th></tr></thead><tbody>${body}</tbody></table>`:'<div class="lh-dim" style="padding:6px 0">Nothing planned.</div>'}
   ${tail?`<div class="lh-pop-f lh-warn">Out of work ${escH(lhShortDate(tail.start))}</div>`:''}
+  ${lhPopOffs(line,now)}
   ${unk.length?`<div class="lh-pop-f lh-dim">Arrival unknown (not scheduled): ${unk.map(it=>escH(it.name)+' '+(+it.hours[line]).toFixed(1)+'h').join(', ')}</div>`:''}
   <div class="lh-pop-f lh-dim">Tap a shipment to edit it.</div>`;
+}
+function lhPopOffs(line,now){
+  const today=LH.ymd(LH.laParts(now));
+  const offs=lhBlackouts.filter(b=>(b.endDate||b.startDate)>=today&&(!b.lines.length||b.lines.includes(line))).sort((a,b)=>a.startDate.localeCompare(b.startDate)).slice(0,5);
+  return offs.length?`<div class="lh-pop-f lh-dim">Days off: ${offs.map(b=>escH(`${b.label||'Off'} ${lhOffDates(b)}${b.allDay?'':' '+lhMinClock(b.startMin)+'–'+lhMinClock(b.endMin)}`)).join('; ')}</div>`:'';
 }
 function lhOpenPop(line,x,y){
   const p=$('#lhPop'); if(!p)return;
@@ -1674,9 +1686,20 @@ function lhChipsForDay(line,lane,d){
     const l=lhPct(new Date(s0)), r=lhPct(new Date(e0));
     out.push(lhBar('lhb-idle',l,r,`data-lh-fill="${new Date(s0).toISOString()}" title="Line ${line} idle ${escH(lhFmtDate(sg.start))} → ${escH(lhFmtDate(sg.end))} (${sg.hours.toFixed(1)}h). Click to add work."`,r-l>=12?'idle':'',line));
   }
+  // Cut busy bars around this line's days off so a bar never runs under a blackout.
+  const offW=LH.blackoutsOn(d,line).map(b=>b.allDay?[ds,de]:[LH.laTime(d.year,d.month,d.day,Math.floor(b.startMin/60),b.startMin%60).getTime(),LH.laTime(d.year,d.month,d.day,Math.floor(b.endMin/60),b.endMin%60).getTime()]);
+  if(offW.length){
+    const nb=[];
+    for(const b of blocks){
+      let pieces=[[b.s,b.e]];
+      for(const [os,oe] of offW)pieces=pieces.flatMap(([a,z])=>oe<=a||os>=z?[[a,z]]:[...(os>a?[[a,os]]:[]),...(oe<z?[[oe,z]]:[])]);
+      for(const [a,z] of pieces)if(z-a>=60000)nb.push({...b,s:a,e:z});
+    }
+    blocks.length=0; blocks.push(...nb);
+  }
   const bars=blocks.map(b=>{
     const l=lhPct(new Date(b.s)), r=lhPct(new Date(b.e));
-    const hrs=LH.workingMinutesElapsed(new Date(b.s),new Date(b.e))/60;
+    const hrs=LH.workingMinutesElapsed(new Date(b.s),new Date(b.e),line)/60;
     const unc=b.kind==='unconfirmed';
     const tip=unc
       ?`Line ${line} · ${hrs.toFixed(1)}h past its estimate, not marked done (${lhFmtDate(new Date(b.s))} → ${LH.fmtLAClock(new Date(b.e))}). Update the hours or mark Done in the work list.`
@@ -1695,6 +1718,21 @@ function lhChipsForDay(line,lane,d){
     const lbl=x.h.match(/<span>([^<]*)<\/span>/)[1];
     const minW=lbl==='out of work'?30:lbl.length*1.6+4;
     return x.h.replace(/left:[\d.]+%;width:[\d.]+%/,(w<3?'padding:0;border-width:0;':'')+'left:'+l+'%;width:'+w+'%').replace('<span>'+lbl+'</span>','<span>'+(w>=minW?lbl:'')+'</span>');
+  }).join('');
+}
+function lhMinClock(m){const h=Math.floor(m/60),mm=m%60,ap=h>=12?'PM':'AM',h12=h%12||12;return h12+(mm?':'+String(mm).padStart(2,'0'):'')+' '+ap;}
+function lhHHMMToMin(v){const m=/^(\d{1,2}):(\d{2})/.exec(v||'');return m?Number(m[1])*60+Number(m[2]):null;}
+function lhFmtYmd(s){const [y,m,d]=s.split('-').map(Number);const wd=new Date(Date.UTC(y,m-1,d)).getUTCDay();return `${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][wd]} ${m}/${d}`;}
+function lhOffDates(b){return b.startDate===(b.endDate||b.startDate)?lhFmtYmd(b.startDate):`${lhFmtYmd(b.startDate)} – ${lhFmtYmd(b.endDate)}`;}
+function lhOffWhen(b){return `${lhOffDates(b)} · ${b.allDay?'all day':lhMinClock(b.startMin)+'–'+lhMinClock(b.endMin)} · ${b.lines.length?'Line '+b.lines.join(', '):'All lines'}`;}
+// Days off drawn over a line's track: dark hatched block, label if it fits. Click opens Days off.
+function lhOffBars(line,d){
+  return LH.blackoutsOn(d,line).map(b=>{
+    const s=b.allDay?d.cfg.start:Math.max(d.cfg.start,b.startMin), e=b.allDay?d.cfg.end:Math.min(d.cfg.end,b.endMin);
+    if(e<=s)return '';
+    const l=lhPctMin(s), r=lhPctMin(e), lbl=b.label||'Off';
+    const txt=r-l>=lbl.length*1.6+4?lbl:(r-l>=8?'off':'');
+    return `<i class="lh-off" data-lh-off="${escH(b.id)}" style="left:${l}%;width:${r-l}%" title="${escH(lbl+': '+lhOffWhen(b))}">${escH(txt)}</i>`;
   }).join('');
 }
 function lhDayBackdrop(d){
@@ -1718,8 +1756,10 @@ function renderLineHoursCalendar(){
     const isToday=d.year===np.year&&d.month===np.month&&d.day===np.day;
     const past=d.end.getTime()<now.getTime();
     const nowLine=isToday&&now>=d.start&&now<=d.end?`<i class="lh-now" style="left:${lhPct(now)}%"></i>`:'';
-    const tracks=[1,2,3,4].map(line=>`<div class="lh-slot" data-lh-line="${line}" style="--c:var(--lh${line})"><span class="lh-ln">${line}</span>${past?'':lhChipsForDay(line,lanes[line],d)}</div>`).join('');
-    return `<div class="cell lh-cell-day${d.dim?' dim':''}${isToday?' today':''}${past?' lh-past':''}" data-lh-day="${d.year}-${d.month}-${d.day}"><div class="dnum">${d.month}/${d.day}${isToday?' <span class="lh-today">today</span>':''}</div><div class="lh-tracks">${lhDayBackdrop(d)}${tracks}${nowLine}</div></div>`;
+    const tracks=[1,2,3,4].map(line=>`<div class="lh-slot" data-lh-line="${line}" style="--c:var(--lh${line})"><span class="lh-ln">${line}</span>${past?'':lhChipsForDay(line,lanes[line],d)}${lhOffBars(line,d)}</div>`).join('');
+    const closed=LH.blackoutsOn(d).filter(b=>!b.lines.length);
+    const offTag=closed.length?` <span class="lh-offtag" title="${escH(lhOffWhen(closed[0]))}">${escH(closed[0].label||'Closed')}</span>`:'';
+    return `<div class="cell lh-cell-day${d.dim?' dim':''}${isToday?' today':''}${past?' lh-past':''}" data-lh-day="${d.year}-${d.month}-${d.day}"><div class="dnum">${d.month}/${d.day}${isToday?' <span class="lh-today">today</span>':''}${offTag}</div><div class="lh-tracks">${lhDayBackdrop(d)}${tracks}${nowLine}</div></div>`;
   }).join('');
   setTimeout(()=>{if(lhPopLine){const p=$('#lhPop');if(p&&p.style.display!=='none')p.innerHTML=lhLinePlan(lhPopLine);}},0);
   $('#lhSummaries').innerHTML=[1,2,3,4].map(line=>{
@@ -1815,6 +1855,50 @@ $('#lhNamesList')?.addEventListener('click',e=>{
   void db.deleteLineHoursPerson(name);
   renderLhNames();renderLineHoursShell();
 });
+// ---- Days off / blackouts ----
+function renderLhOff(){
+  const today=LH.ymd(LH.laParts(getNow()));
+  const list=lhBlackouts.slice().sort((a,b)=>a.startDate.localeCompare(b.startDate));
+  $('#lhOffList').innerHTML=list.length
+    ?list.map(b=>`<div class="lh-names${(b.endDate||b.startDate)<today?' lh-offpast':''}"><span><b>${escH(b.label||'Off')}</b> <span class="lh-dim">${escH(lhOffWhen(b))}</span></span><button data-lh-del-off="${escH(b.id)}" title="Remove">✕</button></div>`).join('')
+    :'<div class="note">No days off yet.</div>';
+}
+function lhSyncOffForm(){
+  $('#lhoTimes').style.display=$('#lhoAllDay').checked?'none':'flex';
+  const all=$('#lhoAll').checked;
+  document.querySelectorAll('[data-lh-oline]').forEach(c=>{c.disabled=all;if(all)c.checked=false;});
+}
+function lhOpenOff(){
+  lhClosePop(); renderLhOff(); $('#lhoErr').textContent='';
+  if(!$('#lhoFrom').value)$('#lhoFrom').value=LH.ymd(LH.laParts(getNow()));
+  lhSyncOffForm(); $('#lhOffOverlay').classList.add('on');
+}
+function lhOffChanged(){LH.setBlackouts(lhBlackouts);renderLhOff();renderLineHoursItems();renderLineHoursCalendar();}
+$('#lhDaysOff')?.addEventListener('click',e=>{e.stopPropagation();lhOpenOff();});
+$('#lhoAllDay')?.addEventListener('change',lhSyncOffForm);
+$('#lhoAll')?.addEventListener('change',lhSyncOffForm);
+$('#lhoClose')?.addEventListener('click',()=>$('#lhOffOverlay').classList.remove('on'));
+$('#lhoAdd')?.addEventListener('click',()=>{
+  const err=$('#lhoErr'), from=$('#lhoFrom').value, to=$('#lhoTo').value||from;
+  if(!from){err.textContent='Pick a start date.';return;}
+  if(to<from){err.textContent='The end date is before the start date.';return;}
+  const allDay=$('#lhoAllDay').checked; let sm=7*60, em=16*60;
+  if(!allDay){sm=lhHHMMToMin($('#lhoStart').value);em=lhHHMMToMin($('#lhoEnd').value);if(sm==null||em==null||em<=sm){err.textContent='The end time must be after the start time.';return;}}
+  const allLines=$('#lhoAll').checked;
+  const lines=allLines?[]:Array.from(document.querySelectorAll('[data-lh-oline]')).filter(c=>c.checked).map(c=>Number(c.dataset.lhOline));
+  if(!allLines&&!lines.length){err.textContent='Pick at least one line, or All lines.';return;}
+  const b={id:'lhbo-'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),label:$('#lhoLabel').value.trim(),startDate:from,endDate:to,allDay,startMin:sm,endMin:em,lines};
+  lhBlackouts.push(b);
+  try{void db.upsertLineHoursBlackout(b,lhEditingAs);}catch(e2){console.error('save blackout failed',e2);}
+  err.textContent='';$('#lhoLabel').value='';$('#lhoTo').value='';
+  lhOffChanged();
+});
+$('#lhOffList')?.addEventListener('click',e=>{
+  const x=e.target.closest('[data-lh-del-off]'); if(!x)return;
+  const id=x.dataset.lhDelOff; lhBlackouts=lhBlackouts.filter(b=>b.id!==id);
+  try{void db.deleteLineHoursBlackout(id);}catch(e2){console.error('delete blackout failed',e2);}
+  lhOffChanged();
+});
 function lhShiftMonth(k){
   const np=LH.laParts(getNow()); const r=lhMonthRef||{year:np.year,month:np.month};
   const m=r.month-1+k; lhMonthRef={year:r.year+Math.floor(m/12),month:((m%12)+12)%12+1};
@@ -1826,6 +1910,7 @@ $('#lhThisWeek')?.addEventListener('click',()=>{lhMonthRef=null;renderLineHoursC
 $('#lhAddWorkBtn')?.addEventListener('click',()=>lhOpenModal(null,null));
 // Tap a busy bar (or a line's summary card) to pop up everything planned on that line; click idle / out of work or an empty day to add work there. Shipments are edited in the work list.
 $('#lhCalendar')?.addEventListener('click',e=>{
+  if(e.target.closest('[data-lh-off]')){e.stopPropagation();lhOpenOff();return;}
   const busy=e.target.closest('[data-lh-busy]');
   if(busy){e.stopPropagation();lhOpenPop(Number(busy.closest('[data-lh-line]').dataset.lhLine),e.clientX,e.clientY);return;}
   const fill=e.target.closest('[data-lh-fill]');
@@ -2018,7 +2103,7 @@ function renderAll(){
 // Bump BUILD_VERSION every deploy so we can tell at a glance whether a client is on the
 // latest JS. Visible in the header next to "Supply Chain Calendar". If you don't see this version,
 // you're on cached old JS — hard-refresh.
-const BUILD_VERSION = '2026-12-03-v19-lh-manualhours';
+const BUILD_VERSION = '2026-12-03-v20-lh-blackouts';
 let _refreshCallCount = 0;
 let _lastRefreshLog = Date.now();
 function bumpRefreshCounter(){
