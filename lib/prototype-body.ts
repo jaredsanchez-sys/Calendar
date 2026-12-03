@@ -224,7 +224,7 @@ export const PROTOTYPE_BODY_HTML = `
         <label class="lh-done"><input type="checkbox" id="lhoRecv">Receiving</label>
         <label class="lh-done"><input type="checkbox" id="lhoInb">Inbound</label>
       </div>
-      <div class="lh-dim" style="font-size:12px;margin-top:4px">Production = line hours · Receiving = 6h receive/putaway · Inbound = verify/upload + pick</div>
+      <div class="lh-dim" style="font-size:12px;margin-top:4px">Production = line hours · Receiving = 5h receive/putaway · Inbound = verify/upload + pick</div>
     </div>
     <div class="field" id="lhoLinesField"><label>Production lines</label>
       <div class="lh-offlines">

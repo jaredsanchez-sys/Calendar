@@ -36,10 +36,10 @@ function mkItem(over: Partial<LineHoursItem> & { id: string }): LineHoursItem {
 }
 
 describe('readyTime — worked examples from spec §5', () => {
-  it('PO Thu 7:00 → workable Fri 8:00 AM', () => {
+  it('PO Thu 7:00 → workable Thu 4:00 PM (8h = a full shift; on the line Fri 7:00)', () => {
     const arrival = laTime(2026, 1, 8, 7, 0); // Thursday
     const ready = readyTime({ type: 'PO', date: arrival.toISOString() }, arrival);
-    expect(ready.getTime()).toBe(laTime(2026, 1, 9, 8, 0).getTime());
+    expect(ready.getTime()).toBe(laTime(2026, 1, 8, 16, 0).getTime());
   });
 
   it('Scrape Tue 7:00 → workable Tue 10:10 AM', () => {
@@ -48,10 +48,11 @@ describe('readyTime — worked examples from spec §5', () => {
     expect(ready.getTime()).toBe(laTime(2026, 1, 6, 10, 10).getTime());
   });
 
-  it('PO Fri 9:00 → workable Mon 1:00 PM', () => {
+  it('PO Fri 9:00 → workable Mon 11:30 AM', () => {
+    // Fri 9:00–1:30 = 3h50 working; Mon 7:00 + 4h10 = 11:30.
     const arrival = laTime(2026, 1, 9, 9, 0); // Friday
     const ready = readyTime({ type: 'PO', date: arrival.toISOString() }, arrival);
-    expect(ready.getTime()).toBe(laTime(2026, 1, 12, 13, 0).getTime()); // Monday
+    expect(ready.getTime()).toBe(laTime(2026, 1, 12, 11, 30).getTime()); // Monday
   });
 
   it('PO Thu 5:00 PM (after hours) → buffer starts Fri 7:00', () => {
@@ -261,15 +262,15 @@ describe('blackouts — days off, holidays, partial days', () => {
   });
 
   it('a day off only stops receiving when it says so', () => {
-    const po = { type: 'PO' as const, date: laTime(2026, 1, 5, 7, 0).toISOString() };
-    const now = laTime(2026, 1, 5, 7, 0);
-    expect(readyTime(po, now).getTime()).toBe(laTime(2026, 1, 6, 8, 0).getTime());
+    const po = { type: 'PO' as const, date: laTime(2026, 1, 5, 12, 0).toISOString() };
+    const now = laTime(2026, 1, 5, 12, 0);
+    expect(readyTime(po, now).getTime()).toBe(laTime(2026, 1, 6, 11, 30).getTime());
     setBlackouts([bo({ lines: [2] })]);
-    expect(readyTime(po, now).getTime()).toBe(laTime(2026, 1, 6, 8, 0).getTime());
+    expect(readyTime(po, now).getTime()).toBe(laTime(2026, 1, 6, 11, 30).getTime());
     setBlackouts([bo({})]); // all lines, production only
-    expect(readyTime(po, now).getTime()).toBe(laTime(2026, 1, 6, 8, 0).getTime());
+    expect(readyTime(po, now).getTime()).toBe(laTime(2026, 1, 6, 11, 30).getTime());
     setBlackouts([bo({ receiving: true, inbound: true })]); // holiday-style
-    expect(readyTime(po, now).getTime()).toBe(laTime(2026, 1, 7, 8, 0).getTime());
+    expect(readyTime(po, now).getTime()).toBe(laTime(2026, 1, 7, 11, 30).getTime());
   });
 
   it('work on the floor never starts inside a day off — it starts when the line is back', () => {
@@ -281,18 +282,18 @@ describe('blackouts — days off, holidays, partial days', () => {
     expect(seg.end.getTime()).toBe(laTime(2026, 1, 7, 8, 0).getTime());
   });
 
-  it('teams: receiving pauses only the 6h, inbound pauses verify/upload + pick, production only the lines', () => {
+  it('teams: receiving pauses only the 5h, inbound pauses verify/upload + pick, production only the lines', () => {
     // Days off below are Tue 1/6 only. Arrivals Tue 7:00.
     const po = { type: 'PO' as const, date: laTime(2026, 1, 6, 7, 0).toISOString() };
     const scrape = { type: 'Scrape' as const, date: laTime(2026, 1, 6, 7, 0).toISOString() };
     const now = laTime(2026, 1, 6, 7, 0);
-    expect(readyTime(po, now).getTime()).toBe(laTime(2026, 1, 7, 8, 0).getTime()); // baseline Wed 8:00
-    // Receiving off Tue: receive runs Wed 7:00–1:50, inbound 3h → Thu 8:00.
+    expect(readyTime(po, now).getTime()).toBe(laTime(2026, 1, 6, 16, 0).getTime()); // baseline Tue 4:00 PM
+    // Receiving off Tue: receive runs Wed 7:00–12:50, inbound 3h → Wed 4:00 PM.
     setBlackouts([bo({ production: false, receiving: true })]);
-    expect(readyTime(po, now).getTime()).toBe(laTime(2026, 1, 8, 8, 0).getTime());
+    expect(readyTime(po, now).getTime()).toBe(laTime(2026, 1, 7, 16, 0).getTime());
     // A scrape has no receiving step: untouched, Tue 10:10.
     expect(readyTime(scrape, now).getTime()).toBe(laTime(2026, 1, 6, 10, 10).getTime());
-    // Inbound off Tue: scrape slides to Wed 10:10; PO receiving still Tue, inbound waits → Wed 7:00 +3h...
+    // Inbound off Tue: scrape slides to Wed 10:10.
     setBlackouts([bo({ production: false, inbound: true })]);
     expect(readyTime(scrape, now).getTime()).toBe(laTime(2026, 1, 7, 10, 10).getTime());
     // Receiving + inbound off but production on-shift: lines keep working (2h from Tue 7:00 → 9:10).
@@ -300,7 +301,7 @@ describe('blackouts — days off, holidays, partial days', () => {
     expect(scheduleLane([cur({ 1: 2 })], 1, now)[0].end.getTime()).toBe(laTime(2026, 1, 6, 9, 10).getTime());
     // Production only (the default, a shutdown): readiness untouched, line work pushed to Wed.
     setBlackouts([bo({})]);
-    expect(readyTime(po, now).getTime()).toBe(laTime(2026, 1, 7, 8, 0).getTime());
+    expect(readyTime(po, now).getTime()).toBe(laTime(2026, 1, 6, 16, 0).getTime());
     expect(scheduleLane([cur({ 1: 2 })], 1, now)[0].end.getTime()).toBe(laTime(2026, 1, 7, 9, 10).getTime());
   });
 

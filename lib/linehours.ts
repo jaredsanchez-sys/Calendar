@@ -168,7 +168,7 @@ const MAX_DAY_WALK = 400;
 // --- Blackouts (days off, holidays, partial days) ---------------------------
 // A blackout removes working time on a date range, either all day or a time window that
 // repeats on each day in the range. `lines` empty = every line, otherwise only those lines.
-// Each blackout says which teams are off: production (the lines), receiving (6h receive/putaway)
+// Each blackout says which teams are off: production (the lines), receiving (5h receive/putaway)
 // and inbound (verify/upload + pick). A shutdown is production only; a holiday is all three.
 // `lines` only narrows production.
 export interface Blackout {
@@ -312,7 +312,7 @@ export function readyTime(item: Pick<LineHoursItem, 'type' | 'date'>, now: Date)
   if (item.type === 'Current' || !item.date) return now;
   const start = new Date(item.date);
   if (item.type === 'PO') {
-    const received = addWorkingMinutes(start, 6 * 60, 'receiving');
+    const received = addWorkingMinutes(start, 5 * 60, 'receiving');
     const uploaded = addWorkingMinutes(received, 2 * 60, 'inbound');
     return addWorkingMinutes(uploaded, 1 * 60, 'inbound');
   }
