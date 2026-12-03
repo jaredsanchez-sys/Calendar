@@ -201,3 +201,34 @@
   .lh-seg:hover{outline:2px solid #fff;outline-offset:1px}
   .lh-seg[title]{cursor:help}
   .lh-tip{position:absolute;z-index:50;max-width:270px;background:var(--surface2);border:1px solid var(--line);border-radius:6px;padding:6px 9px;font-size:12px;color:var(--txt);white-space:pre-line;box-shadow:0 4px 14px rgba(0,0,0,.35)}
+
+  /* ===== Phones & tablets =====
+     Every rule below is gated on a touch-only device (no hover, coarse pointer),
+     so desktop browsers — at any window size — render exactly as before. */
+  @media (hover:none) and (pointer:coarse){
+    input,select,textarea{font-size:16px}            /* stops iOS zooming in on focus */
+    button.act,.tabs button{min-height:40px}          /* finger-sized tap targets */
+    .lh-seg{cursor:pointer}
+  }
+  @media (hover:none) and (pointer:coarse) and (max-width:900px){
+    .wrap{padding:12px 10px 40px}
+    header{gap:10px}
+    header>div:last-child{flex-wrap:wrap;gap:10px}
+    .brand h1{font-size:16px}
+    .tabs{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch}
+    .tabs button{white-space:nowrap;padding:10px 12px}
+    .card{padding:12px}
+    /* wide tables scroll sideways inside their card instead of squashing */
+    table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch;white-space:nowrap}
+    .metrics,#dockSummary,#lhSummaries{grid-template-columns:repeat(2,1fr)!important}
+    /* month grid + week lanes keep a readable width and scroll sideways together */
+    #panel-cal .card{overflow-x:auto;-webkit-overflow-scrolling:touch}
+    #panel-cal .grid7{min-width:640px}
+    #lhCalendar{overflow-x:auto;-webkit-overflow-scrolling:touch;padding-top:2px}
+    #lhCalendar .lh-daycols,#lhCalendar .lh-lane{min-width:760px}
+    .cal-head{flex-wrap:wrap;gap:8px}
+    .cal-month{min-width:0}
+    .overlay{padding:8px;align-items:flex-start}
+    .modal{padding:16px;max-height:calc(100vh - 16px)}
+    .lh-tip{max-width:calc(100vw - 16px)}
+  }
