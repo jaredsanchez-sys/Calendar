@@ -1597,9 +1597,16 @@ function lhBlockDetail(key){
       if(pt.kind==='unconfirmed')src+=' <span class="lh-warn">Estimate used up. Update the hours or mark Done.</span>';
     }else if(it.date){
       const ready=LH.readyTime(it,now);
-      src=`${it.type==='PO'?'Arrives':'Verify/upload starts'} <b>${escH(lhFmtDate(new Date(it.date)))}</b> → workable <b>${escH(lhFmtDate(ready))}</b> (${it.type==='PO'?'6h receive + 2h verify/upload + 1h pick':'2h verify/upload + 1h pick'}, working time).`;
-      if(pt.segStart>ready.getTime()+60000)src+=` Line ${line} is busy until ${escH(lhFmtDate(new Date(pt.segStart)))}, so it starts then.`;
-      src+=` ${total.toFixed(2)}h on line ${line} total, runs ${escH(lhFmtDate(new Date(pt.segStart)))} → ${escH(lhFmtDate(new Date(pt.segEnd)))}.`;
+      const steps=it.type==='PO'?'6h receive + 2h verify/upload + 1h pick':'2h verify/upload + 1h pick';
+      src=`${it.type==='PO'?'Arrives':'Verify/upload starts'} ${escH(lhFmtDate(new Date(it.date)))}.<br>`
+        +`<b>Ready for production ${escH(lhFmtDate(ready))}</b> <span class="lh-dim">(${steps} by the receiving/inventory teams; this doesn't use line time)</span>.<br>`;
+      if(pt.segStart>ready.getTime()+60000){
+        const ahead=[...new Set(LH.scheduleLane(lhItems,line,now)
+          .filter(g=>(g.kind==='work'||g.kind==='unconfirmed')&&String(g.itemId)!==String(it.id)&&g.start.getTime()<pt.segStart&&g.end.getTime()>ready.getTime())
+          .map(g=>{const x=lhItems.find(y=>String(y.id)===String(g.itemId));return x?(x.name||x.type):'';}).filter(Boolean))];
+        src+=`Starts on line ${line} ${escH(lhFmtDate(new Date(pt.segStart)))}, once the line finishes ${escH(ahead.join(', ')||'earlier work')}.<br>`;
+      }else src+=`Starts on line ${line} ${escH(lhFmtDate(new Date(pt.segStart)))}.<br>`;
+      src+=`${total.toFixed(2)}h of line ${line} work → done ${escH(lhFmtDate(new Date(pt.segEnd)))}.`;
     }else src='Arrival unknown.';
     return `<tr><td><b>${escH(it.name||it.type)}</b>${it.priority?' ★':''}<div class="lh-dim">${escH(it.type)}</div></td><td class="lh-num">${thisDay.toFixed(1)}h</td><td>${src}${it.note?`<div class="lh-dim">${escH(it.note)}</div>`:''}</td><td><button class="act" data-lh-edit="${escH(String(it.id))}">Edit</button></td></tr>`;
   }).join('');
@@ -1974,7 +1981,7 @@ function renderAll(){
 // Bump BUILD_VERSION every deploy so we can tell at a glance whether a client is on the
 // latest JS. Visible in the header next to "Supply Chain Calendar". If you don't see this version,
 // you're on cached old JS — hard-refresh.
-const BUILD_VERSION = '2026-12-03-v16-lh-bardetail';
+const BUILD_VERSION = '2026-12-03-v17-lh-detailwording';
 let _refreshCallCount = 0;
 let _lastRefreshLog = Date.now();
 function bumpRefreshCounter(){
