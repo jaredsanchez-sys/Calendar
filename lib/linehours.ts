@@ -167,9 +167,9 @@ const MAX_DAY_WALK = 400;
 
 // --- Blackouts (days off, holidays, partial days) ---------------------------
 // A blackout removes working time on a date range, either all day or a time window that
-// repeats on each day in the range. `lines` empty = every line (the warehouse is closed, so
-// receiving/verify/pick also pause). A blackout on specific lines only takes those lines off;
-// receiving keeps going because that team is still in.
+// repeats on each day in the range. `lines` empty = every line, otherwise only those lines.
+// Blackouts only stop production by default; receiving/verify/pick keep going unless
+// `receiving` is set (e.g. a holiday when the whole warehouse is closed).
 export interface Blackout {
   id: string;
   label: string;
@@ -179,6 +179,7 @@ export interface Blackout {
   startMin: number; // minutes from midnight (ignored when allDay)
   endMin: number;
   lines: Line[]; // [] = all lines
+  receiving?: boolean; // true = receiving/verify/pick are off too
 }
 
 let BLACKOUTS: Blackout[] = [];
@@ -193,11 +194,11 @@ export function ymd(p: { year: number; month: number; day: number }): string {
   return `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
 }
 
-/** Blackouts that touch this date. With no line: only all-lines blackouts. */
+/** Blackouts that touch this date. With no line (receiving clock): only ones that stop receiving. */
 export function blackoutsOn(p: { year: number; month: number; day: number }, line?: Line): Blackout[] {
   const d = ymd(p);
   return BLACKOUTS.filter(
-    (b) => b.startDate <= d && d <= (b.endDate || b.startDate) && (!b.lines.length || (line != null && b.lines.includes(line))),
+    (b) => b.startDate <= d && d <= (b.endDate || b.startDate) && (line == null ? !!b.receiving : !b.lines.length || b.lines.includes(line)),
   );
 }
 

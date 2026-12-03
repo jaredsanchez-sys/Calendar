@@ -875,6 +875,7 @@ interface LineHoursBlackoutRow {
   start_min: number;
   end_min: number;
   lines: number[] | null;
+  receiving?: boolean | null;
   created_by?: string | null;
 }
 
@@ -895,6 +896,7 @@ export async function loadLineHoursBlackouts(): Promise<Blackout[]> {
     startMin: Number(r.start_min),
     endMin: Number(r.end_min),
     lines: (r.lines || []).map(Number).filter((n) => n >= 1 && n <= 4) as Line[],
+    receiving: !!r.receiving,
   }));
 }
 
@@ -909,6 +911,7 @@ export async function upsertLineHoursBlackout(b: Blackout, by?: string): Promise
     start_min: b.startMin,
     end_min: b.endMin,
     lines: b.lines || [],
+    receiving: !!b.receiving,
     created_by: by ?? null,
   };
   const { error } = await sb.from('line_hours_blackouts').upsert(row, { onConflict: 'id' });
