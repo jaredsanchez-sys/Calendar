@@ -234,7 +234,13 @@
   .lh-unk{color:var(--warn);font-size:11.5px}
   .lh-pastdue{display:inline-block;font-size:10px;font-weight:600;color:#1a1a1a;background:var(--warn);border-radius:4px;padding:0 5px;margin-top:3px}
   .lh-left{font-size:10.5px;color:var(--accent);white-space:nowrap}
-  .lh-tapinfo{margin-top:10px;font-size:12.5px;color:var(--txt);background:var(--surface2);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+  .lh-tapinfo{margin-top:10px;font-size:12.5px;color:var(--txt);background:var(--surface2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;overflow-x:auto}
+  .lh-tap-h{display:flex;align-items:center;gap:6px;margin-bottom:6px}
+  .lh-tap-h button{margin-left:auto}
+  table.lh-tap-t{display:table;width:100%;white-space:normal;font-size:12px}
+  table.lh-tap-t td{vertical-align:top;line-height:1.4}
+  .lh-dim{color:var(--txt3);font-size:11px}
+  .lh-num{white-space:nowrap;font-variant-numeric:tabular-nums}
 
   /* ===== Phones & tablets =====
      Every rule below is gated on a touch-only device (no hover, coarse pointer),

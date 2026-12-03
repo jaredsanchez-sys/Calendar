@@ -209,6 +209,8 @@ describe('Line Hours tab — tables present', () => {
     // Tapping it shows the detail line.
     click(bar!);
     expect($('#lhTapInfo')!.textContent).toContain('Line 2');
+    expect($('#lhTapInfo')!.textContent).toContain('Dasher');
+    expect($('#lhTapInfo')!.textContent).toContain('left');
   });
 
   it('an incoming item can be saved with arrival unknown and stays off the calendar', async () => {
