@@ -163,7 +163,6 @@ export const PROTOTYPE_BODY_HTML = `
           <span><i class="dot" style="background:var(--lh3)"></i>Line 3</span>
           <span><i class="dot" style="background:var(--lh4)"></i>Line 4</span>
           <span><span class="lhk lhb-inc" style="--c:var(--txt3)"></span>line busy (hours of work)</span>
-          <span><span class="lhk lhb-unc" style="--c:var(--txt2)"></span>estimate used up, not marked done</span>
           <span><span class="lhk lhb-idle"></span>idle between work</span>
           <span><span class="lhk lhb-out"></span>out of work</span>
           <span><span class="lhk lh-nowk"></span>now</span>
@@ -174,7 +173,7 @@ export const PROTOTYPE_BODY_HTML = `
       <details class="card lh-list" style="margin-top:16px" open>
         <summary>Work list (shipments)</summary>
         <div class="lh-tblwrap"><table id="lhItemsTbl"></table></div>
-        <p class="note">Edit shipments here. Current work counts down by working time from its last update ("left" under the hours); once its estimate runs out it shows striped until someone updates it or marks it Done.</p>
+        <p class="note">Edit shipments here. Hours don't count down on their own: type the hours left when they change, and tick Done when a line finishes a shipment.</p>
       </details>
     </div>
   </div>

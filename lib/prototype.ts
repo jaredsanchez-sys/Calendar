@@ -1495,7 +1495,7 @@ function renderLineHoursItems(){
       <td class="lh-workable">${workableTxt}</td>
       ${[1,2,3,4].map(line=>{
         const h=it.hours&&it.hours[line]?it.hours[line]:0;
-        const left=!incoming&&h&&!(it.done&&it.done[line])?`<span class="lh-left" title="Counts down by working time since the last update">left ${LH.remainingHours(it,line,now).toFixed(1)}h</span>`:'';
+        const left='';
         return `<td><div class="lh-cell">
         <input type="number" step="0.25" min="0" data-lh-hrs="${line}" value="${h||''}" placeholder="0">
         <label><input type="checkbox" data-lh-done="${line}" ${it.done&&it.done[line]?'checked':''}>Done</label>${left}
@@ -1764,10 +1764,6 @@ function lhOpenModal(it,prefill){
   let upd='';
   if(it&&it.updatedAt){
     upd=`Updated ${escH(LH.fmtLAWeekdayClock(new Date(it.updatedAt)))}${it.updatedBy?' by '+escH(it.updatedBy):''}${LH.isStale(it,now)?' <span class="lh-warn">⚠ stale, over a working day old</span>':''}`;
-    if(it.type==='Current'){
-      const left=[1,2,3,4].filter(l=>it.hours&&it.hours[l]).map(l=>`L${l} ${LH.remainingHours(it,l,now).toFixed(1)}h`).join(' · ');
-      upd+=`<br>Left now: ${left||'—'} (counts down from the last update; type new hours to reset)`;
-    }
   }
   $('#lhfUpdated').innerHTML=upd;
   $('#lhfDelete').style.display=it?'':'none';
@@ -2022,7 +2018,7 @@ function renderAll(){
 // Bump BUILD_VERSION every deploy so we can tell at a glance whether a client is on the
 // latest JS. Visible in the header next to "Supply Chain Calendar". If you don't see this version,
 // you're on cached old JS — hard-refresh.
-const BUILD_VERSION = '2026-12-03-v18-lh-linepop';
+const BUILD_VERSION = '2026-12-03-v19-lh-manualhours';
 let _refreshCallCount = 0;
 let _lastRefreshLog = Date.now();
 function bumpRefreshCounter(){

@@ -255,11 +255,15 @@ function isDone(item: LineHoursItem, line: Line): boolean {
   return !!item.done?.[line];
 }
 
-/** Current work's remaining estimate right now, burned down since updatedAt. 0 once exhausted. */
+/**
+ * Hours left on an item = exactly what was typed. No automatic countdown: lines 1, 2 and 4 run
+ * one shipment at a time (line 3 can run several), so draining every Current row on a line at
+ * once was wrong. Leads update the hours by hand; Done takes the row off that line.
+ * `now` is kept so callers don't change.
+ */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 export function remainingHours(item: LineHoursItem, line: Line, now: Date): number {
-  if (item.type !== 'Current') return hoursFor(item, line);
-  const elapsed = workingMinutesElapsed(new Date(item.updatedAt), now) / 60;
-  return Math.max(0, hoursFor(item, line) - elapsed);
+  return hoursFor(item, line);
 }
 
 /** Rows not updated in over one working day (8h, the Mon–Thu shift length) get a stale marker. */
