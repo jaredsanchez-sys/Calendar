@@ -1724,7 +1724,7 @@ function lhMinClock(m){const h=Math.floor(m/60),mm=m%60,ap=h>=12?'PM':'AM',h12=h
 function lhHHMMToMin(v){const m=/^(\d{1,2}):(\d{2})/.exec(v||'');return m?Number(m[1])*60+Number(m[2]):null;}
 function lhFmtYmd(s){const [y,m,d]=s.split('-').map(Number);const wd=new Date(Date.UTC(y,m-1,d)).getUTCDay();return `${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][wd]} ${m}/${d}`;}
 function lhOffDates(b){return b.startDate===(b.endDate||b.startDate)?lhFmtYmd(b.startDate):`${lhFmtYmd(b.startDate)} – ${lhFmtYmd(b.endDate)}`;}
-function lhOffWhen(b){return `${lhOffDates(b)} · ${b.allDay?'all day':lhMinClock(b.startMin)+'–'+lhMinClock(b.endMin)} · ${b.lines.length?'Line '+b.lines.join(', '):'All lines'}`;}
+function lhOffWhen(b){return `${lhOffDates(b)} · ${b.allDay?'all day':lhMinClock(b.startMin)+'–'+lhMinClock(b.endMin)} · ${b.lines.length?'Line '+b.lines.join(', '):'All lines'}${b.receiving?' + receiving':' (production only)'}`;}
 // Days off drawn over a line's track: dark hatched block, label if it fits. Click opens Days off.
 function lhOffBars(line,d){
   return LH.blackoutsOn(d,line).map(b=>{
@@ -1757,7 +1757,7 @@ function renderLineHoursCalendar(){
     const past=d.end.getTime()<now.getTime();
     const nowLine=isToday&&now>=d.start&&now<=d.end?`<i class="lh-now" style="left:${lhPct(now)}%"></i>`:'';
     const tracks=[1,2,3,4].map(line=>`<div class="lh-slot" data-lh-line="${line}" style="--c:var(--lh${line})"><span class="lh-ln">${line}</span>${past?'':lhChipsForDay(line,lanes[line],d)}${lhOffBars(line,d)}</div>`).join('');
-    const closed=LH.blackoutsOn(d).filter(b=>!b.lines.length);
+    const closed=LH.getBlackouts().filter(b=>!b.lines.length&&b.startDate<=LH.ymd(d)&&LH.ymd(d)<=(b.endDate||b.startDate));
     const offTag=closed.length?` <span class="lh-offtag" title="${escH(lhOffWhen(closed[0]))}">${escH(closed[0].label||'Closed')}</span>`:'';
     return `<div class="cell lh-cell-day${d.dim?' dim':''}${isToday?' today':''}${past?' lh-past':''}" data-lh-day="${d.year}-${d.month}-${d.day}"><div class="dnum">${d.month}/${d.day}${isToday?' <span class="lh-today">today</span>':''}${offTag}</div><div class="lh-tracks">${lhDayBackdrop(d)}${tracks}${nowLine}</div></div>`;
   }).join('');
@@ -1887,10 +1887,10 @@ $('#lhoAdd')?.addEventListener('click',()=>{
   const allLines=$('#lhoAll').checked;
   const lines=allLines?[]:Array.from(document.querySelectorAll('[data-lh-oline]')).filter(c=>c.checked).map(c=>Number(c.dataset.lhOline));
   if(!allLines&&!lines.length){err.textContent='Pick at least one line, or All lines.';return;}
-  const b={id:'lhbo-'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),label:$('#lhoLabel').value.trim(),startDate:from,endDate:to,allDay,startMin:sm,endMin:em,lines};
+  const b={id:'lhbo-'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),label:$('#lhoLabel').value.trim(),startDate:from,endDate:to,allDay,startMin:sm,endMin:em,lines,receiving:$('#lhoRecv').checked};
   lhBlackouts.push(b);
   try{void db.upsertLineHoursBlackout(b,lhEditingAs);}catch(e2){console.error('save blackout failed',e2);}
-  err.textContent='';$('#lhoLabel').value='';$('#lhoTo').value='';
+  err.textContent='';$('#lhoLabel').value='';$('#lhoTo').value='';$('#lhoRecv').checked=false;
   lhOffChanged();
 });
 $('#lhOffList')?.addEventListener('click',e=>{
@@ -2103,7 +2103,7 @@ function renderAll(){
 // Bump BUILD_VERSION every deploy so we can tell at a glance whether a client is on the
 // latest JS. Visible in the header next to "Supply Chain Calendar". If you don't see this version,
 // you're on cached old JS — hard-refresh.
-const BUILD_VERSION = '2026-12-03-v20-lh-blackouts';
+const BUILD_VERSION = '2026-12-03-v21-lh-offprodonly';
 let _refreshCallCount = 0;
 let _lastRefreshLog = Date.now();
 function bumpRefreshCounter(){

@@ -211,7 +211,7 @@ export const PROTOTYPE_BODY_HTML = `
 <div class="overlay" id="lhOffOverlay">
   <div class="modal" style="max-width:480px">
     <h3>Days off &amp; blackouts</h3>
-    <div class="note" style="margin:-4px 0 10px">Nothing is scheduled during these times. "All lines" means the warehouse is closed, so receiving pauses too. A single line off doesn't stop receiving.</div>
+    <div class="note" style="margin:-4px 0 10px">Nothing is scheduled on the lines during these times. Receiving keeps going unless you tick "Receiving off too" (e.g. a holiday when the whole warehouse is closed).</div>
     <div id="lhOffList" class="lh-offlist"></div>
     <div class="field"><label>Reason</label><input id="lhoLabel" placeholder="Holiday, day off, inventory count…"></div>
     <div class="field lh-row2"><div><label>From</label><input type="date" id="lhoFrom"></div><div><label>To (optional)</label><input type="date" id="lhoTo"></div></div>
@@ -227,6 +227,7 @@ export const PROTOTYPE_BODY_HTML = `
         <label class="lh-done"><input type="checkbox" data-lh-oline="4">L4</label>
       </div>
     </div>
+    <div class="field"><label class="lh-done"><input type="checkbox" id="lhoRecv">Receiving off too (receive, verify, pick pause)</label></div>
     <div class="hint lh-warn" id="lhoErr"></div>
     <div class="modal-actions">
       <button class="act" id="lhoClose">Close</button>

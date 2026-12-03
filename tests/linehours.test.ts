@@ -260,13 +260,15 @@ describe('blackouts — days off, holidays, partial days', () => {
     expect(scheduleLane([cur({ 1: 10 })], 1, now)[0].end.getTime()).toBe(laTime(2026, 1, 7, 9, 10).getTime());
   });
 
-  it('all-lines day off pauses receiving; a single line off does not', () => {
+  it('a day off only stops receiving when it says so', () => {
     const po = { type: 'PO' as const, date: laTime(2026, 1, 5, 7, 0).toISOString() };
     const now = laTime(2026, 1, 5, 7, 0);
     expect(readyTime(po, now).getTime()).toBe(laTime(2026, 1, 6, 8, 0).getTime());
     setBlackouts([bo({ lines: [2] })]);
     expect(readyTime(po, now).getTime()).toBe(laTime(2026, 1, 6, 8, 0).getTime());
-    setBlackouts([bo({})]);
+    setBlackouts([bo({})]); // all lines, production only
+    expect(readyTime(po, now).getTime()).toBe(laTime(2026, 1, 6, 8, 0).getTime());
+    setBlackouts([bo({ receiving: true })]);
     expect(readyTime(po, now).getTime()).toBe(laTime(2026, 1, 7, 8, 0).getTime());
   });
 
