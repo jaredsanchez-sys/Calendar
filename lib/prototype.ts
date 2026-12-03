@@ -1643,7 +1643,7 @@ function lhBlockDetail(key){
       if(pt.kind==='unconfirmed')src+=' <span class="lh-warn">Estimate used up. Update the hours or mark Done.</span>';
     }else if(it.date){
       const ready=LH.readyTime(it,now);
-      const steps=it.type==='PO'?'6h receive + 2h verify/upload + 1h pick':'2h verify/upload + 1h pick';
+      const steps=it.type==='PO'?'5h receive + 2h verify/upload + 1h pick':'2h verify/upload + 1h pick';
       src=`${it.type==='PO'?'Arrives':'Verify/upload starts'} ${escH(lhFmtDate(new Date(it.date)))}.<br>`
         +`<b>Ready for production ${escH(lhFmtDate(ready))}</b> <span class="lh-dim">(${steps} by the receiving/inventory teams; this doesn't use line time)</span>.<br>`;
       if(pt.segStart>ready.getTime()+60000){
@@ -1784,7 +1784,7 @@ function lhSyncModalType(){
   const unk=$('#lhfUnknown').checked;
   $('#lhfDate').disabled=unk;
   const dt=LH.fromLAInputValue($('#lhfDate').value);
-  $('#lhfWorkable').textContent=type==='Current'?'':unk?'Arrival unknown: kept off the calendar until you enter a date.':(dt?`Workable ${lhFmtDate(LH.readyTime({type,date:dt.toISOString()},getNow()))} (${type==='PO'?'6h receive + 2h verify/upload + 1h pick':'2h verify/upload + 1h pick'}, working time)`:'Pick a date and time');
+  $('#lhfWorkable').textContent=type==='Current'?'':unk?'Arrival unknown: kept off the calendar until you enter a date.':(dt?`Workable ${lhFmtDate(LH.readyTime({type,date:dt.toISOString()},getNow()))} (${type==='PO'?'5h receive + 2h verify/upload + 1h pick':'2h verify/upload + 1h pick'}, working time)`:'Pick a date and time');
 }
 function lhOpenModal(it,prefill){
   lhEditId=it?String(it.id):null;
@@ -2109,7 +2109,7 @@ function renderAll(){
 // Bump BUILD_VERSION every deploy so we can tell at a glance whether a client is on the
 // latest JS. Visible in the header next to "Supply Chain Calendar". If you don't see this version,
 // you're on cached old JS — hard-refresh.
-const BUILD_VERSION = '2026-12-03-v23-lh-startsnap';
+const BUILD_VERSION = '2026-12-03-v24-lh-receive5';
 let _refreshCallCount = 0;
 let _lastRefreshLog = Date.now();
 function bumpRefreshCounter(){
