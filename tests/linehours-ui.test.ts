@@ -165,7 +165,7 @@ describe('Line Hours tab — tables present', () => {
     };
   }
 
-  it('renders loaded items in the table and the 4-lane week calendar', async () => {
+  it('renders loaded items in the table and the month calendar', async () => {
     lineHoursResult = () => Promise.resolve(seedState());
     await boot();
     switchToLineHours();
@@ -176,9 +176,36 @@ describe('Line Hours tab — tables present', () => {
     // "Editing as" is populated from line_hours_people.
     const opts = $$('#lhEditingAs option').map((o) => o.textContent);
     expect(opts).toEqual(['Jared', 'Allison', 'Aziel']);
-    // Week calendar: 4 lanes x 5 weekday columns each.
-    expect($$('.lh-lane').length).toBe(4);
-    expect($$('.lh-daybox').length).toBe(20);
+    // Month calendar: Mon–Fri cells, each with 4 line slots; no 60-day GAP noise.
+    const cells = $$('#lhCalendar .lh-cell-day');
+    expect(cells.length).toBeGreaterThanOrEqual(20);
+    expect(cells.length % 5).toBe(0);
+    expect($$('#lhCalendar .lh-cell-day')[0].querySelectorAll('.lh-slot').length).toBe(4);
+    expect($('#lhCalendar')!.textContent).not.toMatch(/GAP/);
+  });
+
+  it('"+ Add work" modal saves a Current item and it appears on the calendar', async () => {
+    lineHoursResult = () => Promise.resolve({ items: [], people: ['Jared'] });
+    await boot();
+    switchToLineHours();
+    click($('#lhAddWorkBtn')!);
+    expect($('#lhItemOverlay')!.classList.contains('on')).toBe(true);
+    setVal($('#lhfName')!, 'Dasher');
+    setVal($('#lhfType')!, 'Current');
+    setVal($('#lhfH2')!, '2.5');
+    click($('#lhfSave')!);
+    expect($('#lhItemOverlay')!.classList.contains('on')).toBe(false);
+    expect(dbCalls.upsertLineHoursItem).toHaveBeenCalledTimes(1);
+    const [saved] = dbCalls.upsertLineHoursItem.mock.calls[0];
+    expect(saved.name).toBe('Dasher');
+    expect(saved.hours).toEqual({ 2: 2.5 });
+    expect(saved.updatedBy).toBe('Jared');
+    // Chip click reopens it for editing.
+    const chip = $('#lhCalendar [data-lh-item]');
+    expect(chip).not.toBeNull();
+    click(chip!);
+    expect(($('#lhfName') as HTMLInputElement).value).toBe('Dasher');
+    expect($('#lhItemTitle')!.textContent).toBe('Edit work');
   });
 
   it('adding a new item calls upsertLineHoursItem and shows it in the table', async () => {

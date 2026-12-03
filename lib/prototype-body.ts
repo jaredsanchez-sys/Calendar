@@ -136,43 +136,70 @@ export const PROTOTYPE_BODY_HTML = `
       <p class="note" style="margin-top:0">This tab needs two new database tables that don't exist yet. Run <code>supabase/04_line_hours.sql</code> in the Supabase SQL editor, then reload this page. Nothing else on this page is affected.</p>
     </div>
     <div id="lhBody" style="display:none">
-      <div class="card" style="margin-bottom:16px">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
-          <h2 style="margin-bottom:0">Work items</h2>
+      <div class="card">
+        <div class="cal-head" style="flex-wrap:wrap;gap:10px">
+          <div class="cal-nav">
+            <button id="lhPrevWeek">‹</button>
+            <div class="cal-month" id="lhWeekLabel"></div>
+            <button id="lhNextWeek">›</button>
+            <button class="act" id="lhThisWeek" style="margin-left:8px">Today</button>
+          </div>
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
             <label style="font-size:12px;color:var(--txt2);display:flex;align-items:center;gap:6px">Editing as
               <select id="lhEditingAs" style="width:auto"></select>
             </label>
             <button class="act" id="lhManageNames" style="font-size:11px;padding:6px 10px">Edit name list</button>
+            <button class="act primary" id="lhAddWorkBtn">+ Add work</button>
           </div>
         </div>
-        <table id="lhItemsTbl" style="margin-top:12px"></table>
-        <p class="note">Workable time is computed live from the schedule. Current work counts down from when it was last updated; once its estimate runs out it keeps showing as a striped "not confirmed" segment on the calendar below until someone updates it or marks it Done.</p>
-      </div>
-      <div class="card">
-        <div class="cal-head">
-          <h2 style="margin-bottom:0">Week calendar</h2>
-          <div class="cal-nav">
-            <button id="lhPrevWeek">‹</button>
-            <div class="cal-month" id="lhWeekLabel"></div>
-            <button id="lhNextWeek">›</button>
-            <button class="act" id="lhThisWeek" style="margin-left:8px">This week</button>
-          </div>
+        <div id="lhSummaries" class="lh-sums"></div>
+        <div class="lh-scroll">
+          <div class="lh-grid5" id="lhDow"></div>
+          <div class="lh-grid5" id="lhCalendar" style="margin-top:6px"></div>
         </div>
-        <div id="lhSummaries" style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:14px"></div>
-        <div id="lhCalendar"></div>
         <div class="legend">
           <span><i class="dot" style="background:var(--lh1)"></i>Line 1</span>
           <span><i class="dot" style="background:var(--lh2)"></i>Line 2</span>
           <span><i class="dot" style="background:var(--lh3)"></i>Line 3</span>
           <span><i class="dot" style="background:var(--lh4)"></i>Line 4</span>
-          <span><i class="dot" style="background:var(--txt3);opacity:.5"></i>light = current work</span>
-          <span><i class="dot" style="background:var(--txt2)"></i>full = incoming</span>
-          <span>▦ striped = not confirmed</span>
-          <span style="border:1px dashed var(--danger);border-radius:3px;padding:0 4px">GAP</span>
+          <span><span class="lhc lhc-cur lhc-key" style="--c:var(--txt2)">light</span>current work</span>
+          <span><span class="lhc lhc-inc lhc-key" style="--c:var(--txt3)">solid</span>incoming</span>
+          <span><span class="lhc lhc-unc lhc-key" style="--c:var(--txt2)">striped</span>estimate used up, not marked done</span>
+          <span><span class="lhc lhc-idle lhc-key">idle</span>line waiting on work</span>
         </div>
-        <p class="note">Hover a bar for details. "Now" is shown as a vertical line across all four lanes.</p>
+        <p class="note">Click a bar to edit it or mark a line done. Click a day, an idle slot or "out of work" to add work there. Times are working time (breaks, after-hours and weekends skipped).</p>
       </div>
+      <details class="card lh-list" style="margin-top:16px">
+        <summary>Work list (table view)</summary>
+        <table id="lhItemsTbl" style="margin-top:12px"></table>
+        <p class="note">Same items as the calendar. Current work counts down from when it was last updated; once its estimate runs out it shows striped until someone updates it or marks it Done.</p>
+      </details>
+    </div>
+  </div>
+</div>
+
+<!-- LINE HOURS: add / edit work modal -->
+<div class="overlay" id="lhItemOverlay">
+  <div class="modal">
+    <h3 id="lhItemTitle">Add work</h3>
+    <div class="field"><label>Name</label><input id="lhfName" placeholder="PO #, scrape name, ARC…"></div>
+    <div class="field"><label>Type</label><select id="lhfType"><option value="PO">PO (arriving)</option><option value="Scrape">Scrape (existing stock)</option><option value="Current">Current (on the floor now)</option></select></div>
+    <div class="field" id="lhfDateWrap"><label id="lhfDateLbl">Arrival date &amp; time</label><input type="datetime-local" id="lhfDate"><div class="hint" id="lhfWorkable"></div></div>
+    <div class="field"><label>Hours per line</label>
+      <div class="lh-hrs4">
+        <div><span style="color:var(--lh1)">L1</span><input type="number" step="0.1" min="0" id="lhfH1" placeholder="0"><label class="lh-done"><input type="checkbox" id="lhfD1">Done</label></div>
+        <div><span style="color:var(--lh2)">L2</span><input type="number" step="0.1" min="0" id="lhfH2" placeholder="0"><label class="lh-done"><input type="checkbox" id="lhfD2">Done</label></div>
+        <div><span style="color:var(--lh3)">L3</span><input type="number" step="0.1" min="0" id="lhfH3" placeholder="0"><label class="lh-done"><input type="checkbox" id="lhfD3">Done</label></div>
+        <div><span style="color:var(--lh4)">L4</span><input type="number" step="0.1" min="0" id="lhfH4" placeholder="0"><label class="lh-done"><input type="checkbox" id="lhfD4">Done</label></div>
+      </div>
+    </div>
+    <div class="field"><label class="lh-done" style="font-size:12.5px"><input type="checkbox" id="lhfPri">Priority: goes next on each line (never interrupts a job already started)</label></div>
+    <div class="field"><label>Note</label><input id="lhfNote" placeholder="optional"></div>
+    <div class="note" id="lhfUpdated"></div>
+    <div class="modal-actions">
+      <button class="act" id="lhfDelete" style="margin-right:auto;color:var(--danger)">Delete</button>
+      <button class="act" id="lhfCancel">Cancel</button>
+      <button class="act primary" id="lhfSave">Save</button>
     </div>
   </div>
 </div>

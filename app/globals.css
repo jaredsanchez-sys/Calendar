@@ -178,29 +178,32 @@
   .lh-names button{background:transparent;border:none;color:var(--txt3);cursor:pointer;font-size:13px}
   .lh-names button:hover{color:var(--danger)}
 
-  .lh-summary{background:var(--surface2);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
-  .lh-summary .lbl{font-size:11px;color:var(--txt2);text-transform:uppercase;letter-spacing:.03em;display:flex;align-items:center;gap:6px}
-  .lh-summary .lbl i.dot{width:9px;height:9px;border-radius:3px}
-  .lh-summary .row{font-size:12px;color:var(--txt2);margin-top:4px;display:flex;justify-content:space-between}
-  .lh-summary .row b{color:var(--txt);font-variant-numeric:tabular-nums}
-
-  .lh-cal{position:relative}
-  .lh-nowline{position:absolute;top:0;bottom:0;width:0;border-left:2px solid var(--danger);z-index:5;pointer-events:none}
-  .lh-daycols{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-bottom:4px}
-  .lh-daycol-hdr{font-size:11px;color:var(--txt2);text-align:center;font-weight:600;text-transform:uppercase;letter-spacing:.03em;padding:4px 0}
-  .lh-lane{position:relative;display:grid;grid-template-columns:repeat(5,1fr);gap:4px;height:46px;margin-bottom:6px}
-  .lh-lane-label{position:absolute;left:4px;top:-16px;font-size:11px;font-weight:600;color:var(--txt2)}
-  .lh-daybox{position:relative;background:var(--surface2);border:1px solid var(--line);border-radius:6px;overflow:hidden}
-  .lh-tick{position:absolute;top:0;bottom:0;width:0;border-left:1px solid var(--line);opacity:.6}
-  .lh-break{position:absolute;top:0;bottom:0;background:rgba(255,255,255,.05)}
-  .lh-seg{position:absolute;top:3px;bottom:3px;border-radius:4px;cursor:default;min-width:2px}
-  .lh-seg.lh-work{opacity:.92}
-  .lh-seg.lh-current{opacity:.55}
-  .lh-seg.lh-unconfirmed{background-image:repeating-linear-gradient(45deg,rgba(255,255,255,.35) 0 4px,transparent 4px 8px);opacity:.75}
-  .lh-seg.lh-gap{background:transparent;border:1px dashed var(--danger);display:flex;align-items:center;justify-content:center;font-size:9px;color:var(--danger);overflow:hidden;white-space:nowrap}
-  .lh-seg:hover{outline:2px solid #fff;outline-offset:1px}
-  .lh-seg[title]{cursor:help}
-  .lh-tip{position:absolute;z-index:50;max-width:270px;background:var(--surface2);border:1px solid var(--line);border-radius:6px;padding:6px 9px;font-size:12px;color:var(--txt);white-space:pre-line;box-shadow:0 4px 14px rgba(0,0,0,.35)}
+  .lh-sums{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:4px 0 14px}
+  .lh-sum{display:flex;flex-direction:column;gap:2px;background:var(--surface2);border:1px solid var(--line);border-left:4px solid var(--c);border-radius:8px;padding:8px 10px;font-size:12px;color:var(--txt2)}
+  .lh-sum-l{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.03em;color:var(--txt)}
+  .lh-sum b{color:var(--txt);font-variant-numeric:tabular-nums}
+  .lh-warn{color:var(--warn)}
+  .lh-grid5{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+  .lh-cell-day{min-height:118px;display:flex;flex-direction:column;gap:2px;min-width:0}
+  .lh-cell-day.lh-past{opacity:.45;cursor:default}
+  .lh-cell-day.lh-past:hover{border-color:var(--line)}
+  .lh-today{font-size:9.5px;color:var(--accent);font-weight:600;text-transform:uppercase;margin-left:4px}
+  .lh-slot{display:flex;flex-direction:column;gap:2px;min-height:19px;min-width:0}
+  .lhc{font-size:10.5px;line-height:1.55;border-radius:5px;padding:1px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;border-left:3px solid var(--c)}
+  .lhc b{font-weight:700;margin-right:2px}
+  .lhc-t{opacity:.8;font-variant-numeric:tabular-nums}
+  .lhc-cur{background:color-mix(in srgb,var(--c) 24%,transparent);color:var(--txt)}
+  .lhc-inc{background:var(--c);color:#fff}
+  .lhc-unc{background:repeating-linear-gradient(45deg,color-mix(in srgb,var(--c) 38%,transparent) 0 5px,transparent 5px 10px);color:var(--txt)}
+  .lhc-idle{border:1px dashed var(--danger);color:#fca5a5;background:rgba(239,68,68,.08)}
+  .lhc-out{border:1px dashed var(--warn);color:#fcd88a;background:rgba(245,158,11,.08)}
+  .lhc:hover{filter:brightness(1.15)}
+  .lhc-key{display:inline-block;cursor:default;margin-right:2px}
+  .lh-hrs4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+  .lh-hrs4>div{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700}
+  label.lh-done{display:flex;align-items:center;gap:6px;font-weight:400;color:var(--txt2);font-size:11.5px;margin:0}
+  label.lh-done input{width:auto;margin:0}
+  details.lh-list>summary{cursor:pointer;font-weight:600;font-size:14px}
 
   /* ===== Phones & tablets =====
      Every rule below is gated on a touch-only device (no hover, coarse pointer),
@@ -208,7 +211,6 @@
   @media (hover:none) and (pointer:coarse){
     input,select,textarea{font-size:16px}            /* stops iOS zooming in on focus */
     button.act,.tabs button{min-height:40px}          /* finger-sized tap targets */
-    .lh-seg{cursor:pointer}
   }
   @media (hover:none) and (pointer:coarse) and (max-width:900px){
     .wrap{padding:12px 10px 40px}
@@ -220,15 +222,16 @@
     .card{padding:12px}
     /* wide tables scroll sideways inside their card instead of squashing */
     table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch;white-space:nowrap}
-    .metrics,#dockSummary,#lhSummaries{grid-template-columns:repeat(2,1fr)!important}
-    /* month grid + week lanes keep a readable width and scroll sideways together */
+    .metrics,#dockSummary{grid-template-columns:repeat(2,1fr)!important}
+    /* month grids keep a readable width and scroll sideways together */
     #panel-cal .card{overflow-x:auto;-webkit-overflow-scrolling:touch}
     #panel-cal .grid7{min-width:640px}
-    #lhCalendar{overflow-x:auto;-webkit-overflow-scrolling:touch;padding-top:2px}
-    #lhCalendar .lh-daycols,#lhCalendar .lh-lane{min-width:760px}
+    .lh-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+    .lh-scroll>.lh-grid5{min-width:640px}
+    .lh-sums{grid-template-columns:repeat(2,1fr)}
+    .lh-hrs4{grid-template-columns:repeat(2,1fr)}
     .cal-head{flex-wrap:wrap;gap:8px}
     .cal-month{min-width:0}
     .overlay{padding:8px;align-items:flex-start}
     .modal{padding:16px;max-height:calc(100vh - 16px)}
-    .lh-tip{max-width:calc(100vw - 16px)}
   }
