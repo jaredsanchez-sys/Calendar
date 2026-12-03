@@ -162,18 +162,19 @@ export const PROTOTYPE_BODY_HTML = `
           <span><i class="dot" style="background:var(--lh2)"></i>Line 2</span>
           <span><i class="dot" style="background:var(--lh3)"></i>Line 3</span>
           <span><i class="dot" style="background:var(--lh4)"></i>Line 4</span>
-          <span><span class="lhk lhb-cur" style="--c:var(--txt2)"></span>current work</span>
-          <span><span class="lhk lhb-inc" style="--c:var(--txt3)"></span>incoming</span>
+          <span><span class="lhk lhb-inc" style="--c:var(--txt3)"></span>line busy (hours of work)</span>
           <span><span class="lhk lhb-unc" style="--c:var(--txt2)"></span>estimate used up, not marked done</span>
-          <span><span class="lhk lhb-idle"></span>idle (waiting on work)</span>
+          <span><span class="lhk lhb-idle"></span>idle between work</span>
+          <span><span class="lhk lhb-out"></span>out of work</span>
           <span><span class="lhk lh-nowk"></span>now</span>
         </div>
-        <p class="note">Each day reads left to right, 7:00 AM to 4:00 PM (hours along the top). Shaded slivers are breaks and lunch; Friday is hatched after 1:30. Hover or tap a bar for exact times. Click a bar to edit it or mark a line done; click a day, idle or "out of work" to add work there.</p>
+        <div id="lhTapInfo" class="lh-tapinfo" style="display:none"></div>
+        <p class="note">Each day reads left to right, 7 AM to 4 PM (hours along the top). Bars show how busy each line is, not which shipment; shipments live in the work list below. Shaded slivers are breaks and lunch; Friday is hatched after 1:30. Hover or tap a bar for exact times. Click a day, idle or "out of work" to add work.</p>
       </div>
-      <details class="card lh-list" style="margin-top:16px">
-        <summary>Work list (table view)</summary>
-        <table id="lhItemsTbl" style="margin-top:12px"></table>
-        <p class="note">Same items as the calendar. Current work counts down from when it was last updated; once its estimate runs out it shows striped until someone updates it or marks it Done.</p>
+      <details class="card lh-list" style="margin-top:16px" open>
+        <summary>Work list (shipments)</summary>
+        <div class="lh-tblwrap"><table id="lhItemsTbl"></table></div>
+        <p class="note">Edit shipments here. Current work counts down by working time from its last update ("left" under the hours); once its estimate runs out it shows striped until someone updates it or marks it Done.</p>
       </details>
     </div>
   </div>
@@ -185,7 +186,7 @@ export const PROTOTYPE_BODY_HTML = `
     <h3 id="lhItemTitle">Add work</h3>
     <div class="field"><label>Name</label><input id="lhfName" placeholder="PO #, scrape name, ARC…"></div>
     <div class="field"><label>Type</label><select id="lhfType"><option value="PO">PO (arriving)</option><option value="Scrape">Scrape (existing stock)</option><option value="Current">Current (on the floor now)</option></select></div>
-    <div class="field" id="lhfDateWrap"><label id="lhfDateLbl">Arrival date &amp; time</label><input type="datetime-local" id="lhfDate"><div class="hint" id="lhfWorkable"></div></div>
+    <div class="field" id="lhfDateWrap"><label id="lhfDateLbl">Arrival date &amp; time</label><input type="datetime-local" id="lhfDate"><label class="lh-done" style="margin-top:6px"><input type="checkbox" id="lhfUnknown">Arrival unknown (waiting on the vendor)</label><div class="hint" id="lhfWorkable"></div></div>
     <div class="field"><label>Hours per line</label>
       <div class="lh-hrs4">
         <div><span style="color:var(--lh1)">L1</span><input type="number" step="0.1" min="0" id="lhfH1" placeholder="0"><label class="lh-done"><input type="checkbox" id="lhfD1">Done</label></div>
