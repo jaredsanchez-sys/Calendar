@@ -1635,7 +1635,7 @@ function lhBlockDetail(key){
   const rows=b.parts.map(pt=>{
     const it=lhItems.find(x=>String(x.id)===String(pt.itemId)); if(!it)return '';
     const total=+(it.hours&&it.hours[line])||0;
-    const thisDay=LH.workingMinutesElapsed(new Date(pt.s),new Date(pt.e))/60;
+    const thisDay=LH.workingMinutesElapsed(new Date(pt.s),new Date(pt.e),line)/60;
     let src;
     if(it.type==='Current'){
       const left=LH.remainingHours(it,line,now);
@@ -1724,7 +1724,8 @@ function lhMinClock(m){const h=Math.floor(m/60),mm=m%60,ap=h>=12?'PM':'AM',h12=h
 function lhHHMMToMin(v){const m=/^(\d{1,2}):(\d{2})/.exec(v||'');return m?Number(m[1])*60+Number(m[2]):null;}
 function lhFmtYmd(s){const [y,m,d]=s.split('-').map(Number);const wd=new Date(Date.UTC(y,m-1,d)).getUTCDay();return `${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][wd]} ${m}/${d}`;}
 function lhOffDates(b){return b.startDate===(b.endDate||b.startDate)?lhFmtYmd(b.startDate):`${lhFmtYmd(b.startDate)} – ${lhFmtYmd(b.endDate)}`;}
-function lhOffWhen(b){return `${lhOffDates(b)} · ${b.allDay?'all day':lhMinClock(b.startMin)+'–'+lhMinClock(b.endMin)} · ${b.lines.length?'Line '+b.lines.join(', '):'All lines'}${b.receiving?' + receiving':' (production only)'}`;}
+function lhOffTeams(b){const prod=b.production!==false;const t=[];if(prod)t.push(b.lines.length?'Production L'+b.lines.join(', L'):'Production');if(b.receiving)t.push('Receiving');if(b.inbound)t.push('Inbound');return prod&&b.receiving&&b.inbound&&!b.lines.length?'Everyone off':t.join(' + ')+' off';}
+function lhOffWhen(b){return `${lhOffDates(b)} · ${b.allDay?'all day':lhMinClock(b.startMin)+'–'+lhMinClock(b.endMin)} · ${lhOffTeams(b)}`;}
 // Days off drawn over a line's track: dark hatched block, label if it fits. Click opens Days off.
 function lhOffBars(line,d){
   return LH.blackoutsOn(d,line).map(b=>{
@@ -1757,7 +1758,7 @@ function renderLineHoursCalendar(){
     const past=d.end.getTime()<now.getTime();
     const nowLine=isToday&&now>=d.start&&now<=d.end?`<i class="lh-now" style="left:${lhPct(now)}%"></i>`:'';
     const tracks=[1,2,3,4].map(line=>`<div class="lh-slot" data-lh-line="${line}" style="--c:var(--lh${line})"><span class="lh-ln">${line}</span>${past?'':lhChipsForDay(line,lanes[line],d)}${lhOffBars(line,d)}</div>`).join('');
-    const closed=LH.getBlackouts().filter(b=>!b.lines.length&&b.startDate<=LH.ymd(d)&&LH.ymd(d)<=(b.endDate||b.startDate));
+    const closed=LH.getBlackouts().filter(b=>(!b.lines.length||b.production===false)&&b.startDate<=LH.ymd(d)&&LH.ymd(d)<=(b.endDate||b.startDate));
     const offTag=closed.length?` <span class="lh-offtag" title="${escH(lhOffWhen(closed[0]))}">${escH(closed[0].label||'Closed')}</span>`:'';
     return `<div class="cell lh-cell-day${d.dim?' dim':''}${isToday?' today':''}${past?' lh-past':''}" data-lh-day="${d.year}-${d.month}-${d.day}"><div class="dnum">${d.month}/${d.day}${isToday?' <span class="lh-today">today</span>':''}${offTag}</div><div class="lh-tracks">${lhDayBackdrop(d)}${tracks}${nowLine}</div></div>`;
   }).join('');
@@ -1867,6 +1868,7 @@ function lhSyncOffForm(){
   $('#lhoTimes').style.display=$('#lhoAllDay').checked?'none':'flex';
   const all=$('#lhoAll').checked;
   document.querySelectorAll('[data-lh-oline]').forEach(c=>{c.disabled=all;if(all)c.checked=false;});
+  $('#lhoLinesField').style.display=$('#lhoProd').checked?'':'none';
 }
 function lhOpenOff(){
   lhClosePop(); renderLhOff(); $('#lhoErr').textContent='';
@@ -1877,6 +1879,8 @@ function lhOffChanged(){LH.setBlackouts(lhBlackouts);renderLhOff();renderLineHou
 $('#lhDaysOff')?.addEventListener('click',e=>{e.stopPropagation();lhOpenOff();});
 $('#lhoAllDay')?.addEventListener('change',lhSyncOffForm);
 $('#lhoAll')?.addEventListener('change',lhSyncOffForm);
+$('#lhoProd')?.addEventListener('change',lhSyncOffForm);
+$('#lhoHoliday')?.addEventListener('click',()=>{$('#lhoProd').checked=true;$('#lhoRecv').checked=true;$('#lhoInb').checked=true;$('#lhoAll').checked=true;if(!$('#lhoLabel').value.trim())$('#lhoLabel').value='Holiday';lhSyncOffForm();});
 $('#lhoClose')?.addEventListener('click',()=>$('#lhOffOverlay').classList.remove('on'));
 $('#lhoAdd')?.addEventListener('click',()=>{
   const err=$('#lhoErr'), from=$('#lhoFrom').value, to=$('#lhoTo').value||from;
@@ -1884,13 +1888,15 @@ $('#lhoAdd')?.addEventListener('click',()=>{
   if(to<from){err.textContent='The end date is before the start date.';return;}
   const allDay=$('#lhoAllDay').checked; let sm=7*60, em=16*60;
   if(!allDay){sm=lhHHMMToMin($('#lhoStart').value);em=lhHHMMToMin($('#lhoEnd').value);if(sm==null||em==null||em<=sm){err.textContent='The end time must be after the start time.';return;}}
-  const allLines=$('#lhoAll').checked;
+  const production=$('#lhoProd').checked, receiving=$('#lhoRecv').checked, inbound=$('#lhoInb').checked;
+  if(!production&&!receiving&&!inbound){err.textContent='Tick at least one team.';return;}
+  const allLines=!production||$('#lhoAll').checked;
   const lines=allLines?[]:Array.from(document.querySelectorAll('[data-lh-oline]')).filter(c=>c.checked).map(c=>Number(c.dataset.lhOline));
   if(!allLines&&!lines.length){err.textContent='Pick at least one line, or All lines.';return;}
-  const b={id:'lhbo-'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),label:$('#lhoLabel').value.trim(),startDate:from,endDate:to,allDay,startMin:sm,endMin:em,lines,receiving:$('#lhoRecv').checked};
+  const b={id:'lhbo-'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),label:$('#lhoLabel').value.trim(),startDate:from,endDate:to,allDay,startMin:sm,endMin:em,lines,production,receiving,inbound};
   lhBlackouts.push(b);
   try{void db.upsertLineHoursBlackout(b,lhEditingAs);}catch(e2){console.error('save blackout failed',e2);}
-  err.textContent='';$('#lhoLabel').value='';$('#lhoTo').value='';$('#lhoRecv').checked=false;
+  err.textContent='';$('#lhoLabel').value='';$('#lhoTo').value='';$('#lhoProd').checked=true;$('#lhoRecv').checked=false;$('#lhoInb').checked=false;lhSyncOffForm();
   lhOffChanged();
 });
 $('#lhOffList')?.addEventListener('click',e=>{
@@ -2103,7 +2109,7 @@ function renderAll(){
 // Bump BUILD_VERSION every deploy so we can tell at a glance whether a client is on the
 // latest JS. Visible in the header next to "Supply Chain Calendar". If you don't see this version,
 // you're on cached old JS — hard-refresh.
-const BUILD_VERSION = '2026-12-03-v21-lh-offprodonly';
+const BUILD_VERSION = '2026-12-03-v22-lh-offteams';
 let _refreshCallCount = 0;
 let _lastRefreshLog = Date.now();
 function bumpRefreshCounter(){
