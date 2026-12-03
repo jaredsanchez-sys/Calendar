@@ -272,6 +272,15 @@ describe('blackouts — days off, holidays, partial days', () => {
     expect(readyTime(po, now).getTime()).toBe(laTime(2026, 1, 7, 8, 0).getTime());
   });
 
+  it('work on the floor never starts inside a day off — it starts when the line is back', () => {
+    // Line off Tue 7:00–4:00. Now = Tue 2:27 PM.
+    setBlackouts([bo({ allDay: false, startMin: 420, endMin: 960 })]);
+    const now = laTime(2026, 1, 6, 14, 27);
+    const seg = scheduleLane([cur({ 1: 1 })], 1, now)[0];
+    expect(seg.start.getTime()).toBe(laTime(2026, 1, 7, 7, 0).getTime());
+    expect(seg.end.getTime()).toBe(laTime(2026, 1, 7, 8, 0).getTime());
+  });
+
   it('teams: receiving pauses only the 6h, inbound pauses verify/upload + pick, production only the lines', () => {
     // Days off below are Tue 1/6 only. Arrivals Tue 7:00.
     const po = { type: 'PO' as const, date: laTime(2026, 1, 6, 7, 0).toISOString() };

@@ -301,6 +301,11 @@ export function workingMinutesElapsed(from: Date, to: Date, line?: Clock): numbe
   return total;
 }
 
+/** First moment work can actually happen on this clock at/after `at` (skips breaks, after-hours, weekends, days off). */
+export function nextWorkingMoment(at: Date, line?: Clock): Date {
+  return new Date(addWorkingMinutes(at, 1, line).getTime() - 60_000);
+}
+
 // --- Ready time (spec §5) ---------------------------------------------------
 
 export function readyTime(item: Pick<LineHoursItem, 'type' | 'date'>, now: Date): Date {
@@ -378,7 +383,7 @@ export function scheduleLane(items: LineHoursItem[], line: Line, now: Date): Seg
     const original = hoursFor(item, line);
     const remaining = remainingHours(item, line, now);
     if (remaining > 0) {
-      const start = new Date(cursor);
+      const start = nextWorkingMoment(cursor, line);
       const end = addWorkingMinutes(start, remaining * 60, line);
       segments.push({ kind: 'work', itemId: item.id, start, end, hours: remaining });
       cursor = end;
@@ -420,7 +425,7 @@ export function scheduleLane(items: LineHoursItem[], line: Line, now: Date): Seg
           a.idx - b.idx,
       );
       const pick = ready[0];
-      const start = new Date(cursor);
+      const start = nextWorkingMoment(cursor, line);
       const end = addWorkingMinutes(start, pick.hours * 60, line);
       segments.push({ kind: 'work', itemId: pick.item.id, start, end, hours: pick.hours });
       cursor = end;
