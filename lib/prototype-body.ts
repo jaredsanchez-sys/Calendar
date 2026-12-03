@@ -148,6 +148,7 @@ export const PROTOTYPE_BODY_HTML = `
             <label style="font-size:12px;color:var(--txt2);display:flex;align-items:center;gap:6px">Editing as
               <select id="lhEditingAs" style="width:auto"></select>
             </label>
+            <button class="act" id="lhDaysOff" style="font-size:11px;padding:6px 10px">Days off</button>
             <button class="act" id="lhManageNames" style="font-size:11px;padding:6px 10px">Edit name list</button>
             <button class="act primary" id="lhAddWorkBtn">+ Add work</button>
           </div>
@@ -165,10 +166,11 @@ export const PROTOTYPE_BODY_HTML = `
           <span><span class="lhk lhb-inc" style="--c:var(--txt3)"></span>line busy (hours of work)</span>
           <span><span class="lhk lhb-idle"></span>idle between work</span>
           <span><span class="lhk lhb-out"></span>out of work</span>
+          <span><span class="lhk lh-offk"></span>day off / blackout</span>
           <span><span class="lhk lh-nowk"></span>now</span>
         </div>
         <div id="lhPop" class="lh-pop" style="display:none"></div>
-        <p class="note">Each day reads left to right, 7 AM to 4 PM (hours along the top). Bars show how busy each line is, not which shipment; shipments live in the work list below. Shaded slivers are breaks and lunch; Friday is hatched after 1:30. Tap a bar or a line card to see everything planned on that line. Click a day, idle or "out of work" to add work.</p>
+        <p class="note">Each day reads left to right, 7 AM to 4 PM (hours along the top). Bars show how busy each line is, not which shipment; shipments live in the work list below. Shaded slivers are breaks and lunch; Friday is hatched after 1:30. Tap a bar or a line card to see everything planned on that line. Dark hatched blocks are days off (no work scheduled); set them with Days off. Click a day, idle or "out of work" to add work.</p>
       </div>
       <details class="card lh-list" style="margin-top:16px" open>
         <summary>Work list (shipments)</summary>
@@ -201,6 +203,34 @@ export const PROTOTYPE_BODY_HTML = `
       <button class="act" id="lhfDelete" style="margin-right:auto;color:var(--danger)">Delete</button>
       <button class="act" id="lhfCancel">Cancel</button>
       <button class="act primary" id="lhfSave">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- LINE HOURS: days off / blackouts modal -->
+<div class="overlay" id="lhOffOverlay">
+  <div class="modal" style="max-width:480px">
+    <h3>Days off &amp; blackouts</h3>
+    <div class="note" style="margin:-4px 0 10px">Nothing is scheduled during these times. "All lines" means the warehouse is closed, so receiving pauses too. A single line off doesn't stop receiving.</div>
+    <div id="lhOffList" class="lh-offlist"></div>
+    <div class="field"><label>Reason</label><input id="lhoLabel" placeholder="Holiday, day off, inventory count…"></div>
+    <div class="field lh-row2"><div><label>From</label><input type="date" id="lhoFrom"></div><div><label>To (optional)</label><input type="date" id="lhoTo"></div></div>
+    <div class="field"><label class="lh-done"><input type="checkbox" id="lhoAllDay" checked>All day</label>
+      <div class="lh-row2" id="lhoTimes" style="display:none;margin-top:6px"><div><label>Start</label><input type="time" id="lhoStart" value="07:00"></div><div><label>End</label><input type="time" id="lhoEnd" value="16:00"></div></div>
+    </div>
+    <div class="field"><label>Lines</label>
+      <div class="lh-offlines">
+        <label class="lh-done"><input type="checkbox" id="lhoAll" checked>All lines</label>
+        <label class="lh-done"><input type="checkbox" data-lh-oline="1">L1</label>
+        <label class="lh-done"><input type="checkbox" data-lh-oline="2">L2</label>
+        <label class="lh-done"><input type="checkbox" data-lh-oline="3">L3</label>
+        <label class="lh-done"><input type="checkbox" data-lh-oline="4">L4</label>
+      </div>
+    </div>
+    <div class="hint lh-warn" id="lhoErr"></div>
+    <div class="modal-actions">
+      <button class="act" id="lhoClose">Close</button>
+      <button class="act primary" id="lhoAdd">Add day off</button>
     </div>
   </div>
 </div>

@@ -1,5 +1,5 @@
 import { getSupabase } from './supabase';
-import type { LineHoursItem } from './linehours';
+import type { LineHoursItem, Blackout, Line } from './linehours';
 
 // ===== Prototype data shapes (camelCase, as the prototype expects in-memory) =====
 
@@ -865,6 +865,64 @@ export async function deleteLineHoursPerson(name: string): Promise<void> {
   mirrorLocalBackupHint();
 }
 
+// ----- Line Hours blackouts (supabase/05_line_hours_blackouts.sql) -----
+interface LineHoursBlackoutRow {
+  id: string;
+  label: string;
+  start_date: string;
+  end_date: string;
+  all_day: boolean;
+  start_min: number;
+  end_min: number;
+  lines: number[] | null;
+  created_by?: string | null;
+}
+
+/** Days off / holidays. Missing table (migration not run) = no blackouts, never an error. */
+export async function loadLineHoursBlackouts(): Promise<Blackout[]> {
+  const sb = getSupabase();
+  const { data, error } = await sb.from('line_hours_blackouts').select('*').order('start_date', { ascending: true });
+  if (error) {
+    if (isMissingTableError(error)) return [];
+    throw error;
+  }
+  return ((data as LineHoursBlackoutRow[] | null) || []).map((r) => ({
+    id: String(r.id),
+    label: r.label ?? '',
+    startDate: String(r.start_date).slice(0, 10),
+    endDate: String(r.end_date || r.start_date).slice(0, 10),
+    allDay: !!r.all_day,
+    startMin: Number(r.start_min),
+    endMin: Number(r.end_min),
+    lines: (r.lines || []).map(Number).filter((n) => n >= 1 && n <= 4) as Line[],
+  }));
+}
+
+export async function upsertLineHoursBlackout(b: Blackout, by?: string): Promise<void> {
+  const sb = getSupabase();
+  const row: LineHoursBlackoutRow = {
+    id: b.id,
+    label: b.label ?? '',
+    start_date: b.startDate,
+    end_date: b.endDate || b.startDate,
+    all_day: !!b.allDay,
+    start_min: b.startMin,
+    end_min: b.endMin,
+    lines: b.lines || [],
+    created_by: by ?? null,
+  };
+  const { error } = await sb.from('line_hours_blackouts').upsert(row, { onConflict: 'id' });
+  if (error) throw reportWriteFailure(error);
+  mirrorLocalBackupHint();
+}
+
+export async function deleteLineHoursBlackout(id: string): Promise<void> {
+  const sb = getSupabase();
+  const { error } = await sb.from('line_hours_blackouts').delete().eq('id', id);
+  if (error) throw reportWriteFailure(error);
+  mirrorLocalBackupHint();
+}
+
 // ----- Realtime subscription -----
 // Subscribes to changes on all our tables. Calls `onChange()` when another client mutates anything.
 // Returns an unsubscribe function.
@@ -879,6 +937,7 @@ export function subscribeToChanges(onChange: () => void): () => void {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'app_state' }, () => onChange())
     .on('postgres_changes', { event: '*', schema: 'public', table: 'line_hours_items' }, () => onChange())
     .on('postgres_changes', { event: '*', schema: 'public', table: 'line_hours_people' }, () => onChange())
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'line_hours_blackouts' }, () => onChange())
     .subscribe();
   return () => { sb.removeChannel(ch); };
 }

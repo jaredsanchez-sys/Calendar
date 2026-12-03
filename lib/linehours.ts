@@ -165,6 +165,65 @@ export function fmtLAWeekdayClock(date: Date): string {
 
 const MAX_DAY_WALK = 400;
 
+// --- Blackouts (days off, holidays, partial days) ---------------------------
+// A blackout removes working time on a date range, either all day or a time window that
+// repeats on each day in the range. `lines` empty = every line (the warehouse is closed, so
+// receiving/verify/pick also pause). A blackout on specific lines only takes those lines off;
+// receiving keeps going because that team is still in.
+export interface Blackout {
+  id: string;
+  label: string;
+  startDate: string; // YYYY-MM-DD, warehouse local date
+  endDate: string; // YYYY-MM-DD, inclusive
+  allDay: boolean;
+  startMin: number; // minutes from midnight (ignored when allDay)
+  endMin: number;
+  lines: Line[]; // [] = all lines
+}
+
+let BLACKOUTS: Blackout[] = [];
+export function setBlackouts(list: Blackout[]): void {
+  BLACKOUTS = (list || []).slice();
+}
+export function getBlackouts(): Blackout[] {
+  return BLACKOUTS;
+}
+
+export function ymd(p: { year: number; month: number; day: number }): string {
+  return `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
+}
+
+/** Blackouts that touch this date. With no line: only all-lines blackouts. */
+export function blackoutsOn(p: { year: number; month: number; day: number }, line?: Line): Blackout[] {
+  const d = ymd(p);
+  return BLACKOUTS.filter(
+    (b) => b.startDate <= d && d <= (b.endDate || b.startDate) && (!b.lines.length || (line != null && b.lines.includes(line))),
+  );
+}
+
+/** The day's shift for this line with blackouts folded in as extra breaks; undefined = no work that day. */
+export function dayConfigFor(p: { year: number; month: number; day: number; weekday: number }, line?: Line): DayConfig | undefined {
+  const base: DayConfig | undefined = SCHEDULE[p.weekday];
+  if (!base) return undefined;
+  const bos = blackoutsOn(p, line);
+  if (!bos.length) return base;
+  if (bos.some((b) => b.allDay)) return undefined;
+  const spans: Array<[number, number]> = base.breaks.map(([s, d]) => [s, s + d] as [number, number]);
+  for (const b of bos) {
+    const lo = Math.max(base.start, b.startMin);
+    const hi = Math.min(base.end, b.endMin);
+    if (hi > lo) spans.push([lo, hi]);
+  }
+  spans.sort((a, b) => a[0] - b[0]);
+  const merged: Array<[number, number]> = [];
+  for (const sp of spans) {
+    const last = merged[merged.length - 1];
+    if (last && sp[0] <= last[1]) last[1] = Math.max(last[1], sp[1]);
+    else merged.push([sp[0], sp[1]]);
+  }
+  return { ...base, breaks: merged.map(([a, b]) => [a, b - a] as [number, number]) };
+}
+
 /**
  * Adds `minutes` of WORKING time to `start`, skipping breaks, after-hours and
  * weekends. If `start` itself falls outside a shift (after hours, weekend, or
@@ -174,13 +233,13 @@ const MAX_DAY_WALK = 400;
  * below moves to the next day), and a fromMin inside a break skips to the
  * break's end before any work is consumed.
  */
-export function addWorkingMinutes(start: Date, minutes: number): Date {
+export function addWorkingMinutes(start: Date, minutes: number, line?: Line): Date {
   let work = Math.max(0, Math.round(minutes));
   if (work === 0) return new Date(start);
 
   let p = laParts(start);
   for (let i = 0; i < MAX_DAY_WALK; i++) {
-    const cfg: DayConfig | undefined = SCHEDULE[p.weekday];
+    const cfg: DayConfig | undefined = dayConfigFor(p, line);
     if (cfg) {
       const fromMin = p.hour * 60 + p.minute;
       const { finishedMin, remainingWork } = advanceWithinDay(cfg, fromMin, work);
@@ -210,7 +269,7 @@ function workingMinutesInDay(cfg: DayConfig, fromMin: number, toMin: number): nu
 }
 
 /** Total WORKING minutes between two instants (0 if `to` is not after `from`). */
-export function workingMinutesElapsed(from: Date, to: Date): number {
+export function workingMinutesElapsed(from: Date, to: Date, line?: Line): number {
   if (to.getTime() <= from.getTime()) return 0;
   let total = 0;
   let p = laParts(from);
@@ -218,7 +277,7 @@ export function workingMinutesElapsed(from: Date, to: Date): number {
   const sameDay = (a: LAParts, b: LAParts) => a.year === b.year && a.month === b.month && a.day === b.day;
 
   for (let i = 0; i < MAX_DAY_WALK; i++) {
-    const cfg: DayConfig | undefined = SCHEDULE[p.weekday];
+    const cfg: DayConfig | undefined = dayConfigFor(p, line);
     const isLastDay = sameDay(p, toP);
     const fromMinOfDay = p.hour * 60 + p.minute;
     const toMinOfDay = isLastDay ? toP.hour * 60 + toP.minute : 1440;
@@ -308,11 +367,11 @@ export function scheduleLane(items: LineHoursItem[], line: Line, now: Date): Seg
     const remaining = remainingHours(item, line, now);
     if (remaining > 0) {
       const start = new Date(cursor);
-      const end = addWorkingMinutes(start, remaining * 60);
+      const end = addWorkingMinutes(start, remaining * 60, line);
       segments.push({ kind: 'work', itemId: item.id, start, end, hours: remaining });
       cursor = end;
     } else {
-      const finishTime = addWorkingMinutes(updatedAt, original * 60);
+      const finishTime = addWorkingMinutes(updatedAt, original * 60, line);
       const start = finishTime < cursor ? finishTime : cursor;
       if (cursor.getTime() > start.getTime()) {
         segments.push({
@@ -320,7 +379,7 @@ export function scheduleLane(items: LineHoursItem[], line: Line, now: Date): Seg
           itemId: item.id,
           start,
           end: new Date(cursor),
-          hours: workingMinutesElapsed(start, cursor) / 60,
+          hours: workingMinutesElapsed(start, cursor, line) / 60,
         });
       }
       // cursor is left at `now` — nothing behind this item is pushed out by it.
@@ -350,20 +409,20 @@ export function scheduleLane(items: LineHoursItem[], line: Line, now: Date): Seg
       );
       const pick = ready[0];
       const start = new Date(cursor);
-      const end = addWorkingMinutes(start, pick.hours * 60);
+      const end = addWorkingMinutes(start, pick.hours * 60, line);
       segments.push({ kind: 'work', itemId: pick.item.id, start, end, hours: pick.hours });
       cursor = end;
       remainingIncoming.splice(remainingIncoming.indexOf(pick), 1);
     } else {
       const nextReady = remainingIncoming.reduce((min, c) => (c.ready < min ? c.ready : min), remainingIncoming[0].ready);
       const gapEnd = nextReady < horizon ? nextReady : horizon;
-      segments.push({ kind: 'gap', start: new Date(cursor), end: gapEnd, hours: workingMinutesElapsed(cursor, gapEnd) / 60 });
+      segments.push({ kind: 'gap', start: new Date(cursor), end: gapEnd, hours: workingMinutesElapsed(cursor, gapEnd, line) / 60 });
       cursor = gapEnd;
     }
   }
 
   if (cursor < horizon) {
-    segments.push({ kind: 'gap', start: new Date(cursor), end: horizon, hours: workingMinutesElapsed(cursor, horizon) / 60 });
+    segments.push({ kind: 'gap', start: new Date(cursor), end: horizon, hours: workingMinutesElapsed(cursor, horizon, line) / 60 });
   }
 
   return segments;

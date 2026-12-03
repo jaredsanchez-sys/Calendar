@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import {
   addWorkingMinutes,
   readyTime,
@@ -8,6 +8,8 @@ import {
   isStale,
   workingMinutesElapsed,
   laTime,
+  setBlackouts,
+  type Blackout,
   type LineHoursItem,
 } from '../lib/linehours';
 
@@ -240,5 +242,44 @@ describe('arrival unknown (incoming item with no date)', () => {
     const sum = lineSummary([known, unknown], 1, now);
     expect(sum.queuedHours).toBe(2);
     expect(sum.unknownHours).toBe(5);
+  });
+});
+
+describe('blackouts — days off, holidays, partial days', () => {
+  afterEach(() => setBlackouts([]));
+  const bo = (over: Partial<Blackout>): Blackout => ({
+    id: 'b', label: 'Off', startDate: '2026-01-06', endDate: '2026-01-06', allDay: true, startMin: 420, endMin: 960, lines: [], ...over,
+  });
+  const cur = (hours: Record<number, number>) =>
+    mkItem({ id: 'c', type: 'Current', hours, updatedAt: laTime(2026, 1, 5, 7, 0).toISOString() });
+
+  it('all-lines day off pushes work past it: 10h from Mon 7:00 ends Wed 9:10 instead of Tue 9:10', () => {
+    const now = laTime(2026, 1, 5, 7, 0);
+    expect(scheduleLane([cur({ 1: 10 })], 1, now)[0].end.getTime()).toBe(laTime(2026, 1, 6, 9, 10).getTime());
+    setBlackouts([bo({})]);
+    expect(scheduleLane([cur({ 1: 10 })], 1, now)[0].end.getTime()).toBe(laTime(2026, 1, 7, 9, 10).getTime());
+  });
+
+  it('all-lines day off pauses receiving; a single line off does not', () => {
+    const po = { type: 'PO' as const, date: laTime(2026, 1, 5, 7, 0).toISOString() };
+    const now = laTime(2026, 1, 5, 7, 0);
+    expect(readyTime(po, now).getTime()).toBe(laTime(2026, 1, 6, 8, 0).getTime());
+    setBlackouts([bo({ lines: [2] })]);
+    expect(readyTime(po, now).getTime()).toBe(laTime(2026, 1, 6, 8, 0).getTime());
+    setBlackouts([bo({})]);
+    expect(readyTime(po, now).getTime()).toBe(laTime(2026, 1, 7, 8, 0).getTime());
+  });
+
+  it('a time window on one line only shifts that line', () => {
+    const now = laTime(2026, 1, 5, 7, 0);
+    setBlackouts([bo({ startDate: '2026-01-05', endDate: '2026-01-05', allDay: false, startMin: 420, endMin: 540, lines: [1] })]);
+    expect(scheduleLane([cur({ 1: 1 })], 1, now)[0].end.getTime()).toBe(laTime(2026, 1, 5, 10, 0).getTime());
+    expect(scheduleLane([cur({ 2: 1 })], 2, now)[0].end.getTime()).toBe(laTime(2026, 1, 5, 8, 0).getTime());
+  });
+
+  it('a date range blocks every day in it, and the off time is not counted as idle', () => {
+    setBlackouts([bo({ startDate: '2026-01-06', endDate: '2026-01-08' })]);
+    expect(workingMinutesElapsed(laTime(2026, 1, 5, 16, 0), laTime(2026, 1, 9, 7, 0), 3)).toBe(0);
+    expect(addWorkingMinutes(laTime(2026, 1, 5, 15, 0), 120, 3).getTime()).toBe(laTime(2026, 1, 9, 8, 0).getTime());
   });
 });
