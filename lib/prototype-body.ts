@@ -2,7 +2,7 @@ export const PROTOTYPE_BODY_HTML = `
 <div class="wrap hours-off" id="app">
   <header>
     <div class="brand">
-      <h1>ARC Ops — Calendar &amp; Hours</h1>
+      <h1>Supply Chain Calendar — Calendar &amp; Hours</h1>
       <span id="buildStamp" style="font-size:10px;color:var(--txt3);margin-left:10px;font-variant-numeric:tabular-nums" title="If this changes after a hard-refresh, you're now on the latest code">build —</span>
     </div>
     <div style="display:flex;align-items:center;gap:14px">
@@ -39,6 +39,7 @@ export const PROTOTYPE_BODY_HTML = `
     <button data-tab="posted" class="hours-only">Posted Hours (live)</button>
     <button data-tab="inbound" class="hours-only">Inbound Hours</button>
     <button data-tab="completed" class="admin-only hours-only">Completed (admin)</button>
+    <button data-tab="linehours">Line Hours</button>
   </div>
 
   <!-- CALENDAR -->
@@ -125,6 +126,68 @@ export const PROTOTYPE_BODY_HTML = `
     <div class="card">
       <h2>Completed ARCs <span style="font-weight:400;color:var(--txt3);font-size:12px">— admin only</span></h2>
       <table id="completedTbl"></table>
+    </div>
+  </div>
+
+  <!-- LINE HOURS -->
+  <div class="panel" id="panel-linehours">
+    <div id="lhMissing" style="display:none" class="card">
+      <h2>Line Hours isn't set up yet</h2>
+      <p class="note" style="margin-top:0">This tab needs two new database tables that don't exist yet. Run <code>supabase/04_line_hours.sql</code> in the Supabase SQL editor, then reload this page. Nothing else on this page is affected.</p>
+    </div>
+    <div id="lhBody" style="display:none">
+      <div class="card" style="margin-bottom:16px">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+          <h2 style="margin-bottom:0">Work items</h2>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <label style="font-size:12px;color:var(--txt2);display:flex;align-items:center;gap:6px">Editing as
+              <select id="lhEditingAs" style="width:auto"></select>
+            </label>
+            <button class="act" id="lhManageNames" style="font-size:11px;padding:6px 10px">Edit name list</button>
+          </div>
+        </div>
+        <table id="lhItemsTbl" style="margin-top:12px"></table>
+        <p class="note">Workable time is computed live from the schedule. Current work counts down from when it was last updated; once its estimate runs out it keeps showing as a striped "not confirmed" segment on the calendar below until someone updates it or marks it Done.</p>
+      </div>
+      <div class="card">
+        <div class="cal-head">
+          <h2 style="margin-bottom:0">Week calendar</h2>
+          <div class="cal-nav">
+            <button id="lhPrevWeek">‹</button>
+            <div class="cal-month" id="lhWeekLabel"></div>
+            <button id="lhNextWeek">›</button>
+            <button class="act" id="lhThisWeek" style="margin-left:8px">This week</button>
+          </div>
+        </div>
+        <div id="lhSummaries" style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:14px"></div>
+        <div id="lhCalendar"></div>
+        <div class="legend">
+          <span><i class="dot" style="background:var(--lh1)"></i>Line 1</span>
+          <span><i class="dot" style="background:var(--lh2)"></i>Line 2</span>
+          <span><i class="dot" style="background:var(--lh3)"></i>Line 3</span>
+          <span><i class="dot" style="background:var(--lh4)"></i>Line 4</span>
+          <span><i class="dot" style="background:var(--txt3);opacity:.5"></i>light = current work</span>
+          <span><i class="dot" style="background:var(--txt2)"></i>full = incoming</span>
+          <span>▦ striped = not confirmed</span>
+          <span style="border:1px dashed var(--danger);border-radius:3px;padding:0 4px">GAP</span>
+        </div>
+        <p class="note">Hover a bar for details. "Now" is shown as a vertical line across all four lanes.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- LINE HOURS: manage names modal -->
+<div class="overlay" id="lhNamesOverlay">
+  <div class="modal" style="max-width:380px">
+    <h3>Name list</h3>
+    <div id="lhNamesList" style="display:flex;flex-direction:column;gap:6px;margin-bottom:14px"></div>
+    <div class="field" style="display:flex;gap:8px;align-items:flex-end">
+      <input id="lhNewName" placeholder="Add a name…" style="flex:1">
+      <button class="act primary" id="lhAddNameBtn">Add</button>
+    </div>
+    <div class="modal-actions">
+      <button class="act primary" id="lhNamesClose">Done</button>
     </div>
   </div>
 </div>

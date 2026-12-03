@@ -1,4 +1,5 @@
 import { getSupabase } from './supabase';
+import type { LineHoursItem } from './linehours';
 
 // ===== Prototype data shapes (camelCase, as the prototype expects in-memory) =====
 
@@ -726,6 +727,144 @@ export async function setShowHoursTracker(value: boolean): Promise<void> {
   mirrorLocalBackupHint();
 }
 
+// ----- Line Hours (new tables, supabase/04_line_hours.sql) -----
+// Separate from posted_rows — lines 1-4 here, no change to the existing lines 1-3 table.
+// If the migration hasn't been run yet (Preview before Jared runs it in the SQL editor),
+// Supabase reports the table as missing; we surface that as a typed error so the UI can
+// show a clear "run 04_line_hours.sql" message instead of crashing or affecting other tabs.
+
+export class LineHoursTablesMissingError extends Error {
+  constructor() {
+    super('line_hours_items / line_hours_people not found — run supabase/04_line_hours.sql in the Supabase SQL editor.');
+    this.name = 'LineHoursTablesMissingError';
+  }
+}
+
+function isMissingTableError(error: unknown): boolean {
+  const e = error as { code?: string; message?: string } | null | undefined;
+  if (!e) return false;
+  if (e.code === '42P01' || e.code === 'PGRST205') return true;
+  return /relation .* does not exist|could not find the table/i.test(e.message || '');
+}
+
+interface LineHoursItemRow {
+  id: string;
+  name: string;
+  type: string;
+  date: string | null;
+  l1: number;
+  l2: number;
+  l3: number;
+  l4: number;
+  priority: boolean;
+  done_l1: boolean;
+  done_l2: boolean;
+  done_l3: boolean;
+  done_l4: boolean;
+  updated_by: string | null;
+  updated_at: string;
+  note: string | null;
+  sort_order: number;
+}
+
+function lineHoursItemToRow(it: LineHoursItem, sortOrder: number): LineHoursItemRow {
+  return {
+    id: String(it.id),
+    name: it.name ?? '',
+    type: it.type,
+    date: it.date ?? null,
+    l1: Number(it.hours?.[1] ?? 0),
+    l2: Number(it.hours?.[2] ?? 0),
+    l3: Number(it.hours?.[3] ?? 0),
+    l4: Number(it.hours?.[4] ?? 0),
+    priority: !!it.priority,
+    done_l1: !!it.done?.[1],
+    done_l2: !!it.done?.[2],
+    done_l3: !!it.done?.[3],
+    done_l4: !!it.done?.[4],
+    updated_by: it.updatedBy ?? null,
+    updated_at: it.updatedAt,
+    note: it.note ?? null,
+    sort_order: sortOrder,
+  };
+}
+
+function lineHoursItemFromRow(r: LineHoursItemRow): LineHoursItem {
+  const item: LineHoursItem = {
+    id: String(r.id),
+    name: r.name ?? '',
+    type: r.type as LineHoursItem['type'],
+    date: r.date,
+    hours: { 1: Number(r.l1 ?? 0), 2: Number(r.l2 ?? 0), 3: Number(r.l3 ?? 0), 4: Number(r.l4 ?? 0) },
+    priority: !!r.priority,
+    done: { 1: !!r.done_l1, 2: !!r.done_l2, 3: !!r.done_l3, 4: !!r.done_l4 },
+    updatedAt: r.updated_at,
+  };
+  if (r.updated_by != null) item.updatedBy = r.updated_by;
+  if (r.note != null) item.note = r.note;
+  return item;
+}
+
+export async function loadLineHoursData(): Promise<{ items: LineHoursItem[]; people: string[] }> {
+  const sb = getSupabase();
+  const [itemsRes, peopleRes] = await Promise.all([
+    sb.from('line_hours_items').select('*').order('sort_order', { ascending: true, nullsFirst: false }),
+    sb.from('line_hours_people').select('*').order('sort_order', { ascending: true, nullsFirst: false }),
+  ]);
+  if (itemsRes.error) {
+    if (isMissingTableError(itemsRes.error)) throw new LineHoursTablesMissingError();
+    throw itemsRes.error;
+  }
+  if (peopleRes.error) {
+    if (isMissingTableError(peopleRes.error)) throw new LineHoursTablesMissingError();
+    throw peopleRes.error;
+  }
+  return {
+    items: ((itemsRes.data as LineHoursItemRow[] | null) || []).map(lineHoursItemFromRow),
+    people: ((peopleRes.data as { name: string }[] | null) || []).map((r) => r.name),
+  };
+}
+
+export async function upsertLineHoursItem(item: LineHoursItem, sortOrder: number): Promise<void> {
+  const sb = getSupabase();
+  const row = lineHoursItemToRow(item, sortOrder);
+  const { error } = await sb.from('line_hours_items').upsert(row, { onConflict: 'id' });
+  if (error) throw reportWriteFailure(error);
+  mirrorLocalBackupHint();
+}
+
+export async function deleteLineHoursItem(id: string): Promise<void> {
+  const sb = getSupabase();
+  const { error } = await sb.from('line_hours_items').delete().eq('id', id);
+  if (error) throw reportWriteFailure(error);
+  mirrorLocalBackupHint();
+}
+
+export async function setLineHoursItemOrder(orderedIds: string[]): Promise<void> {
+  if (!orderedIds.length) return;
+  const sb = getSupabase();
+  const results = await Promise.all(
+    orderedIds.map((id, i) => sb.from('line_hours_items').update({ sort_order: i }).eq('id', id)),
+  );
+  const failed = results.find((r) => r.error);
+  if (failed) throw reportWriteFailure(failed.error);
+  mirrorLocalBackupHint();
+}
+
+export async function upsertLineHoursPerson(name: string, sortOrder: number): Promise<void> {
+  const sb = getSupabase();
+  const { error } = await sb.from('line_hours_people').upsert({ name, sort_order: sortOrder }, { onConflict: 'name' });
+  if (error) throw reportWriteFailure(error);
+  mirrorLocalBackupHint();
+}
+
+export async function deleteLineHoursPerson(name: string): Promise<void> {
+  const sb = getSupabase();
+  const { error } = await sb.from('line_hours_people').delete().eq('name', name);
+  if (error) throw reportWriteFailure(error);
+  mirrorLocalBackupHint();
+}
+
 // ----- Realtime subscription -----
 // Subscribes to changes on all our tables. Calls `onChange()` when another client mutates anything.
 // Returns an unsubscribe function.
@@ -738,6 +877,8 @@ export function subscribeToChanges(onChange: () => void): () => void {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'arc_pallets' }, () => onChange())
     .on('postgres_changes', { event: '*', schema: 'public', table: 'completed_arcs' }, () => onChange())
     .on('postgres_changes', { event: '*', schema: 'public', table: 'app_state' }, () => onChange())
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'line_hours_items' }, () => onChange())
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'line_hours_people' }, () => onChange())
     .subscribe();
   return () => { sb.removeChannel(ch); };
 }
