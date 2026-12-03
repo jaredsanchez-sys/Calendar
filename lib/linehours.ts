@@ -168,8 +168,9 @@ const MAX_DAY_WALK = 400;
 // --- Blackouts (days off, holidays, partial days) ---------------------------
 // A blackout removes working time on a date range, either all day or a time window that
 // repeats on each day in the range. `lines` empty = every line, otherwise only those lines.
-// Blackouts only stop production by default; receiving/verify/pick keep going unless
-// `receiving` is set (e.g. a holiday when the whole warehouse is closed).
+// Each blackout says which teams are off: production (the lines), receiving (6h receive/putaway)
+// and inbound (verify/upload + pick). A shutdown is production only; a holiday is all three.
+// `lines` only narrows production.
 export interface Blackout {
   id: string;
   label: string;
@@ -179,8 +180,13 @@ export interface Blackout {
   startMin: number; // minutes from midnight (ignored when allDay)
   endMin: number;
   lines: Line[]; // [] = all lines
-  receiving?: boolean; // true = receiving/verify/pick are off too
+  production?: boolean; // default true — lines stop
+  receiving?: boolean; // true = receive/putaway stops
+  inbound?: boolean; // true = verify/upload + pick stop
 }
+
+/** Which clock a working-time calc runs on: a line (production) or a support team. */
+export type Clock = Line | 'receiving' | 'inbound';
 
 let BLACKOUTS: Blackout[] = [];
 export function setBlackouts(list: Blackout[]): void {
@@ -194,16 +200,21 @@ export function ymd(p: { year: number; month: number; day: number }): string {
   return `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
 }
 
-/** Blackouts that touch this date. With no line (receiving clock): only ones that stop receiving. */
-export function blackoutsOn(p: { year: number; month: number; day: number }, line?: Line): Blackout[] {
+function hits(b: Blackout, clock: Clock): boolean {
+  if (clock === 'receiving') return !!b.receiving;
+  if (clock === 'inbound') return !!b.inbound;
+  return b.production !== false && (!b.lines.length || b.lines.includes(clock));
+}
+
+/** Blackouts that touch this date on this clock. No clock = receiving (back-compat). */
+export function blackoutsOn(p: { year: number; month: number; day: number }, clock?: Clock): Blackout[] {
   const d = ymd(p);
-  return BLACKOUTS.filter(
-    (b) => b.startDate <= d && d <= (b.endDate || b.startDate) && (line == null ? !!b.receiving : !b.lines.length || b.lines.includes(line)),
-  );
+  const c: Clock = clock ?? 'receiving';
+  return BLACKOUTS.filter((b) => b.startDate <= d && d <= (b.endDate || b.startDate) && hits(b, c));
 }
 
 /** The day's shift for this line with blackouts folded in as extra breaks; undefined = no work that day. */
-export function dayConfigFor(p: { year: number; month: number; day: number; weekday: number }, line?: Line): DayConfig | undefined {
+export function dayConfigFor(p: { year: number; month: number; day: number; weekday: number }, line?: Clock): DayConfig | undefined {
   const base: DayConfig | undefined = SCHEDULE[p.weekday];
   if (!base) return undefined;
   const bos = blackoutsOn(p, line);
@@ -234,7 +245,7 @@ export function dayConfigFor(p: { year: number; month: number; day: number; week
  * below moves to the next day), and a fromMin inside a break skips to the
  * break's end before any work is consumed.
  */
-export function addWorkingMinutes(start: Date, minutes: number, line?: Line): Date {
+export function addWorkingMinutes(start: Date, minutes: number, line?: Clock): Date {
   let work = Math.max(0, Math.round(minutes));
   if (work === 0) return new Date(start);
 
@@ -270,7 +281,7 @@ function workingMinutesInDay(cfg: DayConfig, fromMin: number, toMin: number): nu
 }
 
 /** Total WORKING minutes between two instants (0 if `to` is not after `from`). */
-export function workingMinutesElapsed(from: Date, to: Date, line?: Line): number {
+export function workingMinutesElapsed(from: Date, to: Date, line?: Clock): number {
   if (to.getTime() <= from.getTime()) return 0;
   let total = 0;
   let p = laParts(from);
@@ -296,13 +307,13 @@ export function readyTime(item: Pick<LineHoursItem, 'type' | 'date'>, now: Date)
   if (item.type === 'Current' || !item.date) return now;
   const start = new Date(item.date);
   if (item.type === 'PO') {
-    const received = addWorkingMinutes(start, 6 * 60);
-    const uploaded = addWorkingMinutes(received, 2 * 60);
-    return addWorkingMinutes(uploaded, 1 * 60);
+    const received = addWorkingMinutes(start, 6 * 60, 'receiving');
+    const uploaded = addWorkingMinutes(received, 2 * 60, 'inbound');
+    return addWorkingMinutes(uploaded, 1 * 60, 'inbound');
   }
-  // Scrape
-  const uploaded = addWorkingMinutes(start, 2 * 60);
-  return addWorkingMinutes(uploaded, 1 * 60);
+  // Scrape — inbound only
+  const uploaded = addWorkingMinutes(start, 2 * 60, 'inbound');
+  return addWorkingMinutes(uploaded, 1 * 60, 'inbound');
 }
 
 // --- Per-line helpers --------------------------------------------------------

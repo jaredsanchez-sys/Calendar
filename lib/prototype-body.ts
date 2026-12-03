@@ -211,14 +211,22 @@ export const PROTOTYPE_BODY_HTML = `
 <div class="overlay" id="lhOffOverlay">
   <div class="modal" style="max-width:480px">
     <h3>Days off &amp; blackouts</h3>
-    <div class="note" style="margin:-4px 0 10px">Nothing is scheduled on the lines during these times. Receiving keeps going unless you tick "Receiving off too" (e.g. a holiday when the whole warehouse is closed).</div>
+    <div class="note" style="margin:-4px 0 10px">Tick which teams are off. A shutdown is Production only. A holiday is everyone (use the Holiday button).</div>
     <div id="lhOffList" class="lh-offlist"></div>
     <div class="field"><label>Reason</label><input id="lhoLabel" placeholder="Holiday, day off, inventory count…"></div>
     <div class="field lh-row2"><div><label>From</label><input type="date" id="lhoFrom"></div><div><label>To (optional)</label><input type="date" id="lhoTo"></div></div>
     <div class="field"><label class="lh-done"><input type="checkbox" id="lhoAllDay" checked>All day</label>
       <div class="lh-row2" id="lhoTimes" style="display:none;margin-top:6px"><div><label>Start</label><input type="time" id="lhoStart" value="07:00"></div><div><label>End</label><input type="time" id="lhoEnd" value="16:00"></div></div>
     </div>
-    <div class="field"><label>Lines</label>
+    <div class="field"><label>Teams off <button type="button" class="act" id="lhoHoliday" style="margin-left:8px;padding:2px 8px;font-size:12px">Holiday (all)</button></label>
+      <div class="lh-offlines">
+        <label class="lh-done"><input type="checkbox" id="lhoProd" checked>Production</label>
+        <label class="lh-done"><input type="checkbox" id="lhoRecv">Receiving</label>
+        <label class="lh-done"><input type="checkbox" id="lhoInb">Inbound</label>
+      </div>
+      <div class="lh-dim" style="font-size:12px;margin-top:4px">Production = line hours · Receiving = 6h receive/putaway · Inbound = verify/upload + pick</div>
+    </div>
+    <div class="field" id="lhoLinesField"><label>Production lines</label>
       <div class="lh-offlines">
         <label class="lh-done"><input type="checkbox" id="lhoAll" checked>All lines</label>
         <label class="lh-done"><input type="checkbox" data-lh-oline="1">L1</label>
@@ -227,7 +235,6 @@ export const PROTOTYPE_BODY_HTML = `
         <label class="lh-done"><input type="checkbox" data-lh-oline="4">L4</label>
       </div>
     </div>
-    <div class="field"><label class="lh-done"><input type="checkbox" id="lhoRecv">Receiving off too (receive, verify, pick pause)</label></div>
     <div class="hint lh-warn" id="lhoErr"></div>
     <div class="modal-actions">
       <button class="act" id="lhoClose">Close</button>

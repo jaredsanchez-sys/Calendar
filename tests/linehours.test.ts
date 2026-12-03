@@ -268,8 +268,31 @@ describe('blackouts — days off, holidays, partial days', () => {
     expect(readyTime(po, now).getTime()).toBe(laTime(2026, 1, 6, 8, 0).getTime());
     setBlackouts([bo({})]); // all lines, production only
     expect(readyTime(po, now).getTime()).toBe(laTime(2026, 1, 6, 8, 0).getTime());
-    setBlackouts([bo({ receiving: true })]);
+    setBlackouts([bo({ receiving: true, inbound: true })]); // holiday-style
     expect(readyTime(po, now).getTime()).toBe(laTime(2026, 1, 7, 8, 0).getTime());
+  });
+
+  it('teams: receiving pauses only the 6h, inbound pauses verify/upload + pick, production only the lines', () => {
+    // Days off below are Tue 1/6 only. Arrivals Tue 7:00.
+    const po = { type: 'PO' as const, date: laTime(2026, 1, 6, 7, 0).toISOString() };
+    const scrape = { type: 'Scrape' as const, date: laTime(2026, 1, 6, 7, 0).toISOString() };
+    const now = laTime(2026, 1, 6, 7, 0);
+    expect(readyTime(po, now).getTime()).toBe(laTime(2026, 1, 7, 8, 0).getTime()); // baseline Wed 8:00
+    // Receiving off Tue: receive runs Wed 7:00–1:50, inbound 3h → Thu 8:00.
+    setBlackouts([bo({ production: false, receiving: true })]);
+    expect(readyTime(po, now).getTime()).toBe(laTime(2026, 1, 8, 8, 0).getTime());
+    // A scrape has no receiving step: untouched, Tue 10:10.
+    expect(readyTime(scrape, now).getTime()).toBe(laTime(2026, 1, 6, 10, 10).getTime());
+    // Inbound off Tue: scrape slides to Wed 10:10; PO receiving still Tue, inbound waits → Wed 7:00 +3h...
+    setBlackouts([bo({ production: false, inbound: true })]);
+    expect(readyTime(scrape, now).getTime()).toBe(laTime(2026, 1, 7, 10, 10).getTime());
+    // Receiving + inbound off but production on-shift: lines keep working (2h from Tue 7:00 → 9:10).
+    setBlackouts([bo({ production: false, receiving: true, inbound: true })]);
+    expect(scheduleLane([cur({ 1: 2 })], 1, now)[0].end.getTime()).toBe(laTime(2026, 1, 6, 9, 10).getTime());
+    // Production only (the default, a shutdown): readiness untouched, line work pushed to Wed.
+    setBlackouts([bo({})]);
+    expect(readyTime(po, now).getTime()).toBe(laTime(2026, 1, 7, 8, 0).getTime());
+    expect(scheduleLane([cur({ 1: 2 })], 1, now)[0].end.getTime()).toBe(laTime(2026, 1, 7, 9, 10).getTime());
   });
 
   it('a time window on one line only shifts that line', () => {
