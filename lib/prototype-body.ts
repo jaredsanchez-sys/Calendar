@@ -162,12 +162,13 @@ export const PROTOTYPE_BODY_HTML = `
           <span><i class="dot" style="background:var(--lh2)"></i>Line 2</span>
           <span><i class="dot" style="background:var(--lh3)"></i>Line 3</span>
           <span><i class="dot" style="background:var(--lh4)"></i>Line 4</span>
-          <span><span class="lhc lhc-cur lhc-key" style="--c:var(--txt2)">light</span>current work</span>
-          <span><span class="lhc lhc-inc lhc-key" style="--c:var(--txt3)">solid</span>incoming</span>
-          <span><span class="lhc lhc-unc lhc-key" style="--c:var(--txt2)">striped</span>estimate used up, not marked done</span>
-          <span><span class="lhc lhc-idle lhc-key">idle</span>line waiting on work</span>
+          <span><span class="lhk lhb-cur" style="--c:var(--txt2)"></span>current work</span>
+          <span><span class="lhk lhb-inc" style="--c:var(--txt3)"></span>incoming</span>
+          <span><span class="lhk lhb-unc" style="--c:var(--txt2)"></span>estimate used up, not marked done</span>
+          <span><span class="lhk lhb-idle"></span>idle (waiting on work)</span>
+          <span><span class="lhk lh-nowk"></span>now</span>
         </div>
-        <p class="note">Click a bar to edit it or mark a line done. Click a day, an idle slot or "out of work" to add work there. Times are working time (breaks, after-hours and weekends skipped).</p>
+        <p class="note">Each day reads left to right, 7:00 AM to 4:00 PM (hours along the top). Shaded slivers are breaks and lunch; Friday is hatched after 1:30. Hover or tap a bar for exact times. Click a bar to edit it or mark a line done; click a day, idle or "out of work" to add work there.</p>
       </div>
       <details class="card lh-list" style="margin-top:16px">
         <summary>Work list (table view)</summary>
