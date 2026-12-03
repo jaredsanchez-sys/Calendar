@@ -250,3 +250,16 @@ describe('lineSummary', () => {
     expect(summary.firstGap!.start.getTime()).toBe(addWorkingMinutes(now, 2 * 60).getTime());
   });
 });
+
+describe('arrival unknown (incoming item with no date)', () => {
+  it('stays off the schedule and out of queued hours, reported as unknownHours', () => {
+    const now = laTime(2026, 1, 5, 7, 0);
+    const known = mkItem({ id: 'k', type: 'PO', date: laTime(2026, 1, 1, 7, 0).toISOString(), hours: { 1: 2 } });
+    const unknown = mkItem({ id: 'u', type: 'PO', date: null, hours: { 1: 5 } });
+    const segs = scheduleLane([known, unknown], 1, now);
+    expect(segs.some((s) => s.itemId === 'u')).toBe(false);
+    const sum = lineSummary([known, unknown], 1, now);
+    expect(sum.queuedHours).toBe(2);
+    expect(sum.unknownHours).toBe(5);
+  });
+});

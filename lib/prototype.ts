@@ -1471,35 +1471,48 @@ function renderLineHoursShell(){
 function renderLineHoursItems(){
   const tbl=$('#lhItemsTbl'); if(!tbl)return;
   if(!lhAvailable){tbl.innerHTML='';return;}
-  const now=getNow();
+  const now=getNow(), np=LH.laParts(now), todayStart=LH.laTime(np.year,np.month,np.day,0,0);
   const typeOpts=t=>['PO','Scrape','Current'].map(o=>`<option value="${o}" ${o===t?'selected':''}>${o}</option>`).join('');
-  let html='<thead><tr><th>Name</th><th>Type</th><th>Date / time</th><th>Workable</th><th>L1</th><th>L2</th><th>L3</th><th>L4</th><th>Priority</th><th>Updated</th><th>Note</th><th></th></tr></thead><tbody>';
+  let html='<colgroup><col style="width:120px"><col style="width:112px"><col style="width:178px"><col style="width:120px"><col style="width:78px"><col style="width:78px"><col style="width:78px"><col style="width:78px"><col style="width:72px"><col style="width:110px"><col><col style="width:34px"></colgroup>';
+  html+='<thead><tr><th>Name</th><th>Type</th><th>Arrival / start</th><th>Workable</th><th>L1</th><th>L2</th><th>L3</th><th>L4</th><th>Priority</th><th>Updated</th><th>Note</th><th></th></tr></thead><tbody>';
   lhItems.forEach(it=>{
     const stale=LH.isStale(it,now);
-    const workableTxt=it.type==='Current'?'now':LH.fmtLAWeekdayClock(LH.readyTime(it,now));
+    const incoming=it.type!=='Current', unknown=incoming&&!it.date;
+    const allDone=[1,2,3,4].every(l=>!(it.hours&&it.hours[l])||(it.done&&it.done[l]));
+    const pastDue=incoming&&it.date&&new Date(it.date)<todayStart&&!allDone;
+    let workableTxt;
+    if(!incoming)workableTxt='now';
+    else if(unknown)workableTxt='<span class="lh-unk">Arrival unknown<br>not on calendar</span>';
+    else workableTxt=escH(lhFmtDate(LH.readyTime(it,now)));
     const dateVal=it.date?LH.toLAInputValue(new Date(it.date)):'';
-    const updatedTxt=it.updatedAt?`Updated ${LH.fmtLAClock(new Date(it.updatedAt))}${it.updatedBy?' by '+escH(it.updatedBy):''}`:'—';
+    const dateCell=!incoming?'<span style="color:var(--txt3)">—</span>'
+      :`<input type="datetime-local" data-lh-field="date" value="${dateVal}" class="lh-dt">
+        <label class="lh-unk-l" title="Waiting on the vendor for a date. Keeps it off the calendar until a date is entered."><input type="checkbox" data-lh-unknown ${unknown?'checked':''}>Unknown</label>${pastDue?'<span class="lh-pastdue">past due</span>':''}`;
+    const updatedTxt=it.updatedAt?`${escH(lhFmtDate(new Date(it.updatedAt)))}${it.updatedBy?'<br>by '+escH(it.updatedBy):''}`:'—';
     html+=`<tr class="lhrow${stale?' lh-stale':''}" data-id="${escH(it.id)}">
-      <td><input data-lh-field="name" value="${escH(it.name)}" style="width:150px" placeholder="PO #, scrape name, ARC…"></td>
+      <td><input data-lh-field="name" value="${escH(it.name)}" class="lh-w100" placeholder="PO #, scrape, ARC…"></td>
       <td><select data-lh-field="type">${typeOpts(it.type)}</select></td>
-      <td>${it.type==='Current'?'<span style="color:var(--txt3)">—</span>':`<input type="datetime-local" data-lh-field="date" value="${dateVal}" style="font-size:11.5px;padding:5px 6px">`}</td>
+      <td class="lh-datecell">${dateCell}</td>
       <td class="lh-workable">${workableTxt}</td>
-      ${[1,2,3,4].map(line=>`<td><div class="lh-cell">
-        <input type="number" step="0.25" min="0" data-lh-hrs="${line}" value="${it.hours&&it.hours[line]?it.hours[line]:''}" placeholder="0">
-        <label><input type="checkbox" data-lh-done="${line}" ${it.done&&it.done[line]?'checked':''}>Done</label>
-      </div></td>`).join('')}
+      ${[1,2,3,4].map(line=>{
+        const h=it.hours&&it.hours[line]?it.hours[line]:0;
+        const left=!incoming&&h&&!(it.done&&it.done[line])?`<span class="lh-left" title="Counts down by working time since the last update">left ${LH.remainingHours(it,line,now).toFixed(1)}h</span>`:'';
+        return `<td><div class="lh-cell">
+        <input type="number" step="0.25" min="0" data-lh-hrs="${line}" value="${h||''}" placeholder="0">
+        <label><input type="checkbox" data-lh-done="${line}" ${it.done&&it.done[line]?'checked':''}>Done</label>${left}
+      </div></td>`;}).join('')}
       <td style="text-align:center"><input type="checkbox" data-lh-field="priority" ${it.priority?'checked':''} title="Jump ahead of non-priority items ready at the same moment"></td>
       <td class="lh-updated">${updatedTxt}${stale?'<span class="lh-stale-mark">⚠ stale</span>':''}</td>
-      <td><input data-lh-field="note" value="${escH(it.note||'')}" style="width:120px" placeholder="optional"></td>
+      <td><input data-lh-field="note" value="${escH(it.note||'')}" class="lh-w100" placeholder="optional" title="${escH(it.note||'')}"></td>
       <td><button class="icon" data-lh-delete title="Delete">✕</button></td>
     </tr>`;
   });
   html+=`<tr class="add-row">
-    <td><input id="lhAddName" placeholder="Name"></td>
+    <td><input id="lhAddName" placeholder="Name" class="lh-w100"></td>
     <td><select id="lhAddType"><option value="PO">PO</option><option value="Scrape">Scrape</option><option value="Current">Current</option></select></td>
-    <td><input type="datetime-local" id="lhAddDate" style="font-size:11.5px;padding:5px 6px"></td>
-    <td></td>
-    ${[1,2,3,4].map(line=>`<td><input type="number" step="0.25" min="0" id="lhAddHrs${line}" placeholder="0" style="width:64px;padding:4px 6px;text-align:right"></td>`).join('')}
+    <td><input type="datetime-local" id="lhAddDate" class="lh-dt" title="Leave blank if the arrival date is unknown"></td>
+    <td class="lh-workable" style="color:var(--txt3)">blank date = unknown</td>
+    ${[1,2,3,4].map(line=>`<td><input type="number" step="0.25" min="0" id="lhAddHrs${line}" placeholder="0" class="lh-w100" style="text-align:right;width:100%;padding:4px 6px"></td>`).join('')}
     <td></td><td></td><td></td>
     <td style="text-align:right"><button class="icon" id="lhAddItemBtn" title="Add item" style="color:var(--ok);font-size:16px">+</button></td>
   </tr>`;
@@ -1559,39 +1572,67 @@ function lhRuler(){
   return `<div class="lh-ruler">${h}</div>`;
 }
 function lhBar(cls,l,r,attrs,label,line){
-  // bars under ~25 min are too thin to read; they keep the colour and the hover/tap detail but drop the text
-  return `<div class="lhb ${cls}" style="left:${l}%;width:${Math.max(r-l,0.6)}%;--c:var(--lh${line})" ${attrs}>${r-l>=4.6?label:''}</div>`;
+  return `<div class="lhb ${cls}" style="left:${l}%;width:${Math.max(r-l,0.6)}%;--c:var(--lh${line})" ${attrs}><span>${label}</span></div>`;
 }
+// "Fri 12/4 10:19 AM" — always with the date, so this Thu vs next Thu is never ambiguous.
+function lhFmtDate(dt){
+  const p=LH.laParts(dt);
+  return `${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][p.weekday]} ${p.month}/${p.day} ${LH.fmtLAClock(dt)}`;
+}
+// One row per line per day showing only how busy the line is. Shipments are merged into
+// continuous blocks (the work list is where shipments live). Striped = estimate ran out and
+// nobody has marked it done or updated it.
 function lhChipsForDay(line,lane,d){
   const ds=d.start.getTime(), de=d.end.getTime();
-  const out=[];
+  const blocks=[], out=[];
   for(const sg of lane){
     const st=sg.start.getTime(), en=sg.end.getTime();
     const s0=Math.max(st,ds), e0=Math.min(en,de);
-    if(e0<=s0||!sg.hasWork&&sg.kind==='gap')continue;
-    const l=lhPct(new Date(s0)), r=lhPct(new Date(e0));
-    if(sg.kind==='gap'){
-      if(sg.trailing){
-        // shown on the day work runs out; if that's in the last hour, also on the next workday
-        const nextDay=sg.carryDay===`${d.year}-${d.month}-${d.day}`;
-        if((st>=ds&&st<de)||nextDay)out.push(lhBar('lhb-out',l,r,`data-lh-fill="${sg.start.toISOString()}" title="Line ${line} out of work from ${escH(LH.fmtLAWeekdayClock(sg.start))}. Click to add work."`,'out of work',line));
-        continue;
-      }
-      if(e0-s0<10*60000)continue;
-      out.push(lhBar('lhb-idle',l,r,`data-lh-fill="${new Date(s0).toISOString()}" title="Line ${line} idle ${escH(LH.fmtLAWeekdayClock(sg.start))} → ${escH(LH.fmtLAWeekdayClock(sg.end))} (${sg.hours.toFixed(1)}h). Click to add work."`,'idle',line));
+    if(sg.kind==='work'||sg.kind==='unconfirmed'){
+      if(e0<=s0)continue;
+      const last=blocks[blocks.length-1];
+      if(last&&last.kind===sg.kind&&s0-last.e<=60000)last.e=e0; else blocks.push({kind:sg.kind,s:s0,e:e0});
       continue;
     }
-    const it=lhItems.find(x=>String(x.id)===String(sg.itemId)); if(!it)continue;
-    const cls=sg.kind==='unconfirmed'?'lhb-unc':(it.type==='Current'?'lhb-cur':'lhb-inc');
-    const tip=`${it.name||it.type} (${it.type}) · Line ${line} · ${sg.hours.toFixed(1)}h · ${LH.fmtLAWeekdayClock(sg.start)} → ${LH.fmtLAWeekdayClock(sg.end)}${sg.kind==='unconfirmed'?' · estimate used up, not marked done':''}. Click to edit.`;
-    out.push(lhBar(cls,l,r,`data-lh-item="${escH(String(it.id))}" title="${escH(tip)}"`,`${escH(it.name||it.type)}${it.priority?' ★':''}`,line));
+    if(!sg.hasWork)continue;
+    if(sg.trailing){
+      const showHere=(st>=ds&&st<de)||sg.carryDay===`${d.year}-${d.month}-${d.day}`;
+      if(showHere){
+        const a=Math.max(st,ds);
+        const l=lhPct(new Date(a)), r=lhPct(new Date(de)), w=r-l;
+        out.push(lhBar('lhb-out',l,r,`data-lh-fill="${new Date(a).toISOString()}" title="Line ${line} out of work from ${escH(lhFmtDate(sg.start))}. Click to add work."`,w>=30?'out of work':(w>=12?'out':''),line));
+      }
+      continue;
+    }
+    if(e0-s0<10*60000)continue;
+    const l=lhPct(new Date(s0)), r=lhPct(new Date(e0));
+    out.push(lhBar('lhb-idle',l,r,`data-lh-fill="${new Date(s0).toISOString()}" title="Line ${line} idle ${escH(lhFmtDate(sg.start))} → ${escH(lhFmtDate(sg.end))} (${sg.hours.toFixed(1)}h). Click to add work."`,r-l>=12?'idle':'',line));
   }
-  return out.join('');
+  const bars=blocks.map(b=>{
+    const l=lhPct(new Date(b.s)), r=lhPct(new Date(b.e));
+    const hrs=LH.workingMinutesElapsed(new Date(b.s),new Date(b.e))/60;
+    const unc=b.kind==='unconfirmed';
+    const tip=unc
+      ?`Line ${line} · ${hrs.toFixed(1)}h past its estimate, not marked done (${lhFmtDate(new Date(b.s))} → ${LH.fmtLAClock(new Date(b.e))}). Update the hours or mark Done in the work list.`
+      :`Line ${line} · busy ${lhFmtDate(new Date(b.s))} → ${LH.fmtLAClock(new Date(b.e))} · ${hrs.toFixed(1)}h of work`;
+    return lhBar(unc?'lhb-unc':'lhb-inc',l,r,`data-lh-busy="1" title="${escH(tip)}"`,r-l>=13?`${hrs.toFixed(1)}h`:'',line);
+  });
+  // Lay bars left to right so nothing ever overlaps (a sliver can't cover its neighbour's label).
+  const all=bars.concat(out).map(h=>{const m=h.match(/left:([\d.]+)%;width:([\d.]+)%/);return {h,l:+m[1],w:+m[2]};}).sort((a,b)=>a.l-b.l);
+  let edge=0;
+  return all.map(x=>{
+    let l=Math.max(x.l,edge), w=x.w-(l-x.l);
+    if(w<0.6){if(l+0.6>100)return '';w=0.6;}
+    edge=l+w;
+    const lbl=x.h.match(/<span>([^<]*)<\/span>/)[1];
+    const minW=lbl==='out of work'?30:lbl.length*1.6+4;
+    return x.h.replace(/left:[\d.]+%;width:[\d.]+%/,(w<3?'padding:0;border-width:0;':'')+'left:'+l+'%;width:'+w+'%').replace('<span>'+lbl+'</span>','<span>'+(w>=minW?lbl:'')+'</span>');
+  }).join('');
 }
 function lhDayBackdrop(d){
-  // breaks + lunch shaded, after-close (Friday 1:30–4:00) hatched
-  let h=d.cfg.breaks.map(([s,dur])=>`<i class="lh-brk" style="left:${lhPctMin(s)}%;width:${lhPctMin(s+dur)-lhPctMin(s)}%"></i>`).join('');
+  let h='';
   for(let m=LH_AX0+60;m<LH_AX1;m+=60)h+=`<i class="lh-hr" style="left:${lhPctMin(m)}%"></i>`;
+  h+=d.cfg.breaks.map(([s,dur])=>`<i class="lh-brk" style="left:${lhPctMin(s)}%;width:${lhPctMin(s+dur)-lhPctMin(s)}%"></i>`).join('');
   if(d.cfg.end<LH_AX1)h+=`<i class="lh-closed" style="left:${lhPctMin(d.cfg.end)}%;right:0"></i>`;
   return h;
 }
@@ -1607,20 +1648,20 @@ function renderLineHoursCalendar(){
     const d=lhDayBounds(d0);
     const isToday=d.year===np.year&&d.month===np.month&&d.day===np.day;
     const past=d.end.getTime()<now.getTime();
-    const back=lhDayBackdrop(d);
     const nowLine=isToday&&now>=d.start&&now<=d.end?`<i class="lh-now" style="left:${lhPct(now)}%"></i>`:'';
     const tracks=[1,2,3,4].map(line=>`<div class="lh-slot" style="--c:var(--lh${line})"><span class="lh-ln">${line}</span>${past?'':lhChipsForDay(line,lanes[line],d)}</div>`).join('');
-    return `<div class="cell lh-cell-day${d.dim?' dim':''}${isToday?' today':''}${past?' lh-past':''}" data-lh-day="${d.year}-${d.month}-${d.day}"><div class="dnum">${d.day}${isToday?' <span class="lh-today">today</span>':''}</div><div class="lh-tracks">${back}${tracks}${nowLine}</div></div>`;
+    return `<div class="cell lh-cell-day${d.dim?' dim':''}${isToday?' today':''}${past?' lh-past':''}" data-lh-day="${d.year}-${d.month}-${d.day}"><div class="dnum">${d.month}/${d.day}${isToday?' <span class="lh-today">today</span>':''}</div><div class="lh-tracks">${lhDayBackdrop(d)}${tracks}${nowLine}</div></div>`;
   }).join('');
   $('#lhSummaries').innerHTML=[1,2,3,4].map(line=>{
     const s=LH.lineSummary(lhItems,line,now), lane=lanes[line];
     const firstGap=lane.find(sg=>sg.kind==='gap'&&sg.hasWork);
     let status;
-    if(!lane.some(sg=>sg.kind!=='gap'))status='<span class="lh-warn">No work entered</span>';
-    else if(firstGap&&firstGap.trailing)status=`Out of work <b>${escH(LH.fmtLAWeekdayClock(firstGap.start))}</b>`;
-    else if(firstGap)status=`<span class="lh-warn">Idle ${escH(LH.fmtLAWeekdayClock(firstGap.start))} · ${firstGap.hours.toFixed(1)}h</span>`;
+    if(!lane.some(sg=>sg.kind!=='gap'))status='<span class="lh-warn">No work scheduled</span>';
+    else if(firstGap&&firstGap.trailing)status=`Out of work <b>${escH(lhFmtDate(firstGap.start))}</b>`;
+    else if(firstGap)status=`<span class="lh-warn">Idle <b>${escH(lhFmtDate(firstGap.start))}</b> · ${firstGap.hours.toFixed(1)}h</span>`;
     else status='Fully booked';
-    return `<div class="lh-sum" style="--c:var(--lh${line})"><span class="lh-sum-l">Line ${line}</span><span><b>${s.queuedHours.toFixed(1)}h</b> queued</span><span>${status}</span></div>`;
+    const unk=s.unknownHours>0?`<span class="lh-unk">+ ${s.unknownHours.toFixed(1)}h arrival unknown</span>`:'';
+    return `<div class="lh-sum" style="--c:var(--lh${line})"><span class="lh-sum-l">Line ${line}</span><span><b>${s.queuedHours.toFixed(1)}h</b> scheduled</span><span>${status}</span>${unk}</div>`;
   }).join('');
 }
 // ---- Add / edit work modal ----
@@ -1629,8 +1670,10 @@ function lhSyncModalType(){
   const type=$('#lhfType').value;
   $('#lhfDateWrap').style.display=type==='Current'?'none':'';
   $('#lhfDateLbl').textContent=type==='Scrape'?'Verify / upload starts':'Arrival date & time';
+  const unk=$('#lhfUnknown').checked;
+  $('#lhfDate').disabled=unk;
   const dt=LH.fromLAInputValue($('#lhfDate').value);
-  $('#lhfWorkable').textContent=type==='Current'?'':(dt?`Workable ${LH.fmtLAWeekdayClock(LH.readyTime({type,date:dt.toISOString()},getNow()))} (${type==='PO'?'6h receive + 2h verify/upload + 1h pick':'2h verify/upload + 1h pick'}, working time)`:'Pick a date and time');
+  $('#lhfWorkable').textContent=type==='Current'?'':unk?'Arrival unknown: kept off the calendar until you enter a date.':(dt?`Workable ${lhFmtDate(LH.readyTime({type,date:dt.toISOString()},getNow()))} (${type==='PO'?'6h receive + 2h verify/upload + 1h pick':'2h verify/upload + 1h pick'}, working time)`:'Pick a date and time');
 }
 function lhOpenModal(it,prefill){
   lhEditId=it?String(it.id):null;
@@ -1639,6 +1682,7 @@ function lhOpenModal(it,prefill){
   $('#lhfType').value=it?it.type:(prefill?'PO':'Current');
   const dt=it&&it.date?new Date(it.date):(prefill||null);
   $('#lhfDate').value=dt?LH.toLAInputValue(dt):'';
+  $('#lhfUnknown').checked=!!(it&&it.type!=='Current'&&!it.date);
   [1,2,3,4].forEach(l=>{
     $('#lhfH'+l).value=it&&it.hours&&it.hours[l]?it.hours[l]:'';
     $('#lhfD'+l).checked=!!(it&&it.done&&it.done[l]);
@@ -1665,8 +1709,9 @@ function lhSaveModal(){
   const name=$('#lhfName').value.trim();
   if(!name){alert('Enter a name (PO #, scrape name, ARC…).');return;}
   const type=$('#lhfType').value;
-  const dt=type==='Current'?null:LH.fromLAInputValue($('#lhfDate').value);
-  if(type!=='Current'&&!dt){alert(type==='PO'?'Enter the arrival date and time.':'Enter when verify/upload starts.');return;}
+  const unknown=type!=='Current'&&$('#lhfUnknown').checked;
+  const dt=type==='Current'||unknown?null:LH.fromLAInputValue($('#lhfDate').value);
+  if(type!=='Current'&&!unknown&&!dt){alert((type==='PO'?'Enter the arrival date and time':'Enter when verify/upload starts')+', or tick "Arrival unknown".');return;}
   const hours={},done={};
   [1,2,3,4].forEach(l=>{const v=parseFloat($('#lhfH'+l).value);if(!isNaN(v)&&v>0)hours[l]=v;if($('#lhfD'+l).checked)done[l]=true;});
   const it=lhEditId?lhItems.find(x=>String(x.id)===lhEditId):null;
@@ -1713,10 +1758,10 @@ $('#lhPrevWeek')?.addEventListener('click',()=>lhShiftMonth(-1));
 $('#lhNextWeek')?.addEventListener('click',()=>lhShiftMonth(1));
 $('#lhThisWeek')?.addEventListener('click',()=>{lhMonthRef=null;renderLineHoursCalendar();});
 $('#lhAddWorkBtn')?.addEventListener('click',()=>lhOpenModal(null,null));
-// Click a bar to edit it; click an idle / out-of-work chip or an empty day to add work there.
+// Tap a busy bar to see its detail; click idle / out of work or an empty day to add work there. Shipments are edited in the work list.
 $('#lhCalendar')?.addEventListener('click',e=>{
-  const chip=e.target.closest('[data-lh-item]');
-  if(chip){const it=lhItems.find(x=>String(x.id)===chip.dataset.lhItem);if(it)lhOpenModal(it,null);return;}
+  const busy=e.target.closest('[data-lh-busy]');
+  if(busy){const t=$('#lhTapInfo');if(t){t.textContent=busy.getAttribute('title')||'';t.style.display='';}return;}
   const fill=e.target.closest('[data-lh-fill]');
   if(fill){lhOpenModal(null,new Date(fill.dataset.lhFill));return;}
   const cell=e.target.closest('[data-lh-day]');
@@ -1727,6 +1772,7 @@ $('#lhCalendar')?.addEventListener('click',e=>{
   }
 });
 $('#lhfType')?.addEventListener('change',lhSyncModalType);
+$('#lhfUnknown')?.addEventListener('change',lhSyncModalType);
 $('#lhfDate')?.addEventListener('input',lhSyncModalType);
 $('#lhfDate')?.addEventListener('change',lhSyncModalType);
 $('#lhfCancel')?.addEventListener('click',lhCloseModal);
@@ -1755,6 +1801,12 @@ $('#lhItemsTbl')?.addEventListener('change',e=>{
     it.hours=it.hours||{};
     it.hours[line]=isNaN(v)?0:Math.max(0,v);
     lhTouch(it);lhSaveItem(it);renderLineHoursItems();renderLineHoursCalendar();
+    return;
+  }
+  const unkInput=e.target.closest('[data-lh-unknown]');
+  if(unkInput){
+    if(unkInput.checked){it.date=null;lhTouch(it);lhSaveItem(it);renderLineHoursItems();renderLineHoursCalendar();}
+    else{unkInput.checked=true;const di=tr.querySelector('[data-lh-field="date"]');if(di){di.focus();if(di.showPicker)try{di.showPicker();}catch(_){}}}
     return;
   }
   const doneInput=e.target.closest('[data-lh-done]');
@@ -1887,7 +1939,7 @@ function renderAll(){
 // Bump BUILD_VERSION every deploy so we can tell at a glance whether a client is on the
 // latest JS. Visible in the header next to "Supply Chain Calendar". If you don't see this version,
 // you're on cached old JS — hard-refresh.
-const BUILD_VERSION = '2026-12-03-v14-lh-timeaxis';
+const BUILD_VERSION = '2026-12-03-v15-lh-merged';
 let _refreshCallCount = 0;
 let _lastRefreshLog = Date.now();
 function bumpRefreshCounter(){

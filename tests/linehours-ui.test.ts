@@ -200,12 +200,29 @@ describe('Line Hours tab — tables present', () => {
     expect(saved.name).toBe('Dasher');
     expect(saved.hours).toEqual({ 2: 2.5 });
     expect(saved.updatedBy).toBe('Jared');
-    // Chip click reopens it for editing.
-    const chip = $('#lhCalendar [data-lh-item]');
-    expect(chip).not.toBeNull();
-    click(chip!);
-    expect(($('#lhfName') as HTMLInputElement).value).toBe('Dasher');
-    expect($('#lhItemTitle')!.textContent).toBe('Edit work');
+    // Calendar shows one merged busy bar labeled by hours, never the shipment name.
+    expect($('#lhCalendar [data-lh-item]')).toBeNull();
+    const bar = $('#lhCalendar [data-lh-busy]');
+    expect(bar).not.toBeNull();
+    expect($('#lhCalendar')!.textContent).not.toContain('Dasher');
+    expect(bar!.textContent).toMatch(/^(\d+\.\dh)?$/);
+    // Tapping it shows the detail line.
+    click(bar!);
+    expect($('#lhTapInfo')!.textContent).toContain('Line 2');
+  });
+
+  it('an incoming item can be saved with arrival unknown and stays off the calendar', async () => {
+    await boot();
+    switchToLineHours();
+    click($('#lhAddWorkBtn')!);
+    setVal($('#lhfName')!, 'SF 910');
+    setVal($('#lhfType')!, 'PO');
+    ($('#lhfUnknown') as HTMLInputElement).checked = true;
+    setVal($('#lhfH3')!, '1');
+    click($('#lhfSave')!);
+    expect($('#lhItemOverlay')!.classList.contains('on')).toBe(false);
+    expect($('#lhItemsTbl')!.textContent).toContain('Arrival unknown');
+    expect($('#lhSummaries')!.textContent).toContain('arrival unknown');
   });
 
   it('adding a new item calls upsertLineHoursItem and shows it in the table', async () => {

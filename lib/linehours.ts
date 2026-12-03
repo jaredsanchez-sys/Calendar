@@ -44,6 +44,8 @@ export interface Segment {
 
 export interface LineSummary {
   queuedHours: number;
+  /** Hours on incoming items whose arrival is unknown (no date) — not scheduled. */
+  unknownHours: number;
   runwayHours: number;
   firstGap: { start: Date; hours: number } | null;
 }
@@ -328,7 +330,9 @@ export function scheduleLane(items: LineHoursItem[], line: Line, now: Date): Seg
     hours: number;
   }
   const remainingIncoming: Candidate[] = items
-    .filter((it) => it.type !== 'Current' && !isDone(it, line) && hoursFor(it, line) > 0)
+    // An incoming item with no date = arrival unknown (waiting on the vendor). It stays off the
+    // schedule until someone enters a date, so it can't fake work being available.
+    .filter((it) => it.type !== 'Current' && !!it.date && !isDone(it, line) && hoursFor(it, line) > 0)
     .map((it, idx) => ({ item: it, idx, ready: readyTime(it, now), hours: hoursFor(it, line) }));
 
   while (remainingIncoming.length && cursor < horizon) {
@@ -363,8 +367,13 @@ export function scheduleLane(items: LineHoursItem[], line: Line, now: Date): Seg
 
 /** Per-line summary: hours queued, runway (workable now), first gap. */
 export function lineSummary(items: LineHoursItem[], line: Line, now: Date): LineSummary {
+  const unknownHours = items.reduce(
+    (sum, it) => (it.type !== 'Current' && !it.date && !isDone(it, line) ? sum + hoursFor(it, line) : sum),
+    0,
+  );
   const queuedHours = items.reduce((sum, it) => {
     if (isDone(it, line) || hoursFor(it, line) <= 0) return sum;
+    if (it.type !== 'Current' && !it.date) return sum;
     return sum + (it.type === 'Current' ? remainingHours(it, line, now) : hoursFor(it, line));
   }, 0);
 
@@ -378,6 +387,7 @@ export function lineSummary(items: LineHoursItem[], line: Line, now: Date): Line
 
   return {
     queuedHours,
+    unknownHours,
     runwayHours,
     firstGap: firstGap ? { start: firstGap.start, hours: firstGap.hours } : null,
   };
