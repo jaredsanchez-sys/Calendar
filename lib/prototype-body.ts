@@ -169,7 +169,7 @@ export const PROTOTYPE_BODY_HTML = `
           <span><span class="lhk lh-nowk"></span>now</span>
         </div>
         <div id="lhTapInfo" class="lh-tapinfo" style="display:none"></div>
-        <p class="note">Each day reads left to right, 7 AM to 4 PM (hours along the top). Bars show how busy each line is, not which shipment; shipments live in the work list below. Shaded slivers are breaks and lunch; Friday is hatched after 1:30. Hover or tap a bar for exact times. Click a day, idle or "out of work" to add work.</p>
+        <p class="note">Each day reads left to right, 7 AM to 4 PM (hours along the top). Bars show how busy each line is, not which shipment; shipments live in the work list below. Shaded slivers are breaks and lunch; Friday is hatched after 1:30. Tap a bar to see which shipments it is and where the hours come from. Click a day, idle or "out of work" to add work.</p>
       </div>
       <details class="card lh-list" style="margin-top:16px" open>
         <summary>Work list (shipments)</summary>

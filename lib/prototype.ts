@@ -1479,7 +1479,6 @@ function renderLineHoursItems(){
     const stale=LH.isStale(it,now);
     const incoming=it.type!=='Current', unknown=incoming&&!it.date;
     const allDone=[1,2,3,4].every(l=>!(it.hours&&it.hours[l])||(it.done&&it.done[l]));
-    const pastDue=incoming&&it.date&&new Date(it.date)<todayStart&&!allDone;
     let workableTxt;
     if(!incoming)workableTxt='now';
     else if(unknown)workableTxt='<span class="lh-unk">Arrival unknown<br>not on calendar</span>';
@@ -1487,7 +1486,7 @@ function renderLineHoursItems(){
     const dateVal=it.date?LH.toLAInputValue(new Date(it.date)):'';
     const dateCell=!incoming?'<span style="color:var(--txt3)">—</span>'
       :`<input type="datetime-local" data-lh-field="date" value="${dateVal}" class="lh-dt">
-        <label class="lh-unk-l" title="Waiting on the vendor for a date. Keeps it off the calendar until a date is entered."><input type="checkbox" data-lh-unknown ${unknown?'checked':''}>Unknown</label>${pastDue?'<span class="lh-pastdue">past due</span>':''}`;
+        <label class="lh-unk-l" title="Waiting on the vendor for a date. Keeps it off the calendar until a date is entered."><input type="checkbox" data-lh-unknown ${unknown?'checked':''}>Unknown</label>`;
     const updatedTxt=it.updatedAt?`${escH(lhFmtDate(new Date(it.updatedAt)))}${it.updatedBy?'<br>by '+escH(it.updatedBy):''}`:'—';
     html+=`<tr class="lhrow${stale?' lh-stale':''}" data-id="${escH(it.id)}">
       <td><input data-lh-field="name" value="${escH(it.name)}" class="lh-w100" placeholder="PO #, scrape, ARC…"></td>
@@ -1582,6 +1581,31 @@ function lhFmtDate(dt){
 // One row per line per day showing only how busy the line is. Shipments are merged into
 // continuous blocks (the work list is where shipments live). Striped = estimate ran out and
 // nobody has marked it done or updated it.
+let lhBlockInfo={};
+// Detail for a tapped bar: which shipments make up those hours and where the numbers come from.
+function lhBlockDetail(key){
+  const b=lhBlockInfo[key]; if(!b)return '';
+  const now=getNow(), line=b.line;
+  const rows=b.parts.map(pt=>{
+    const it=lhItems.find(x=>String(x.id)===String(pt.itemId)); if(!it)return '';
+    const total=+(it.hours&&it.hours[line])||0;
+    const thisDay=LH.workingMinutesElapsed(new Date(pt.s),new Date(pt.e))/60;
+    let src;
+    if(it.type==='Current'){
+      const left=LH.remainingHours(it,line,now);
+      src=`On the floor now. ${total.toFixed(2)}h entered ${escH(lhFmtDate(new Date(it.updatedAt)))}${it.updatedBy?' by '+escH(it.updatedBy):''}; <b>${left.toFixed(1)}h left</b> after counting down working time since then.`;
+      if(pt.kind==='unconfirmed')src+=' <span class="lh-warn">Estimate used up. Update the hours or mark Done.</span>';
+    }else if(it.date){
+      const ready=LH.readyTime(it,now);
+      src=`${it.type==='PO'?'Arrives':'Verify/upload starts'} <b>${escH(lhFmtDate(new Date(it.date)))}</b> → workable <b>${escH(lhFmtDate(ready))}</b> (${it.type==='PO'?'6h receive + 2h verify/upload + 1h pick':'2h verify/upload + 1h pick'}, working time).`;
+      if(pt.segStart>ready.getTime()+60000)src+=` Line ${line} is busy until ${escH(lhFmtDate(new Date(pt.segStart)))}, so it starts then.`;
+      src+=` ${total.toFixed(2)}h on line ${line} total, runs ${escH(lhFmtDate(new Date(pt.segStart)))} → ${escH(lhFmtDate(new Date(pt.segEnd)))}.`;
+    }else src='Arrival unknown.';
+    return `<tr><td><b>${escH(it.name||it.type)}</b>${it.priority?' ★':''}<div class="lh-dim">${escH(it.type)}</div></td><td class="lh-num">${thisDay.toFixed(1)}h</td><td>${src}${it.note?`<div class="lh-dim">${escH(it.note)}</div>`:''}</td><td><button class="act" data-lh-edit="${escH(String(it.id))}">Edit</button></td></tr>`;
+  }).join('');
+  return `<div class="lh-tap-h"><b>Line ${line}</b> · ${escH(lhFmtDate(new Date(b.s)))} → ${escH(LH.fmtLAClock(new Date(b.e)))} · <b>${b.hrs.toFixed(1)}h</b> of work<button class="icon" data-lh-tapclose title="Close">✕</button></div>
+  <table class="lh-tap-t"><thead><tr><th>Shipment</th><th>This day</th><th>Where the hours come from</th><th></th></tr></thead><tbody>${rows}</tbody></table>`;
+}
 function lhChipsForDay(line,lane,d){
   const ds=d.start.getTime(), de=d.end.getTime();
   const blocks=[], out=[];
@@ -1591,7 +1615,8 @@ function lhChipsForDay(line,lane,d){
     if(sg.kind==='work'||sg.kind==='unconfirmed'){
       if(e0<=s0)continue;
       const last=blocks[blocks.length-1];
-      if(last&&last.kind===sg.kind&&s0-last.e<=60000)last.e=e0; else blocks.push({kind:sg.kind,s:s0,e:e0});
+      const part={itemId:sg.itemId,kind:sg.kind,s:s0,e:e0,segStart:st,segEnd:en,segHours:sg.hours};
+      if(last&&last.kind===sg.kind&&s0-last.e<=60000){last.e=e0;last.parts.push(part);} else blocks.push({kind:sg.kind,s:s0,e:e0,parts:[part]});
       continue;
     }
     if(!sg.hasWork)continue;
@@ -1615,7 +1640,9 @@ function lhChipsForDay(line,lane,d){
     const tip=unc
       ?`Line ${line} · ${hrs.toFixed(1)}h past its estimate, not marked done (${lhFmtDate(new Date(b.s))} → ${LH.fmtLAClock(new Date(b.e))}). Update the hours or mark Done in the work list.`
       :`Line ${line} · busy ${lhFmtDate(new Date(b.s))} → ${LH.fmtLAClock(new Date(b.e))} · ${hrs.toFixed(1)}h of work`;
-    return lhBar(unc?'lhb-unc':'lhb-inc',l,r,`data-lh-busy="1" title="${escH(tip)}"`,r-l>=13?`${hrs.toFixed(1)}h`:'',line);
+    const key=`${line}-${d.year}-${d.month}-${d.day}-${b.s}`;
+    lhBlockInfo[key]={line,s:b.s,e:b.e,hrs,parts:b.parts};
+    return lhBar(unc?'lhb-unc':'lhb-inc',l,r,`data-lh-busy="${key}" title="${escH(tip)}"`,r-l>=13?`${hrs.toFixed(1)}h`:'',line);
   });
   // Lay bars left to right so nothing ever overlaps (a sliver can't cover its neighbour's label).
   const all=bars.concat(out).map(h=>{const m=h.match(/left:([\d.]+)%;width:([\d.]+)%/);return {h,l:+m[1],w:+m[2]};}).sort((a,b)=>a.l-b.l);
@@ -1644,6 +1671,7 @@ function renderLineHoursCalendar(){
   $('#lhWeekLabel').textContent=`${LH_MONTHS[ref.month-1]} ${ref.year}`;
   $('#lhDow').innerHTML=['Mon','Tue','Wed','Thu','Fri'].map(x=>`<div class="dow lh-dow">${x}${lhRuler()}</div>`).join('');
   const lanes={1:lhLaneData(1,now),2:lhLaneData(2,now),3:lhLaneData(3,now),4:lhLaneData(4,now)};
+  lhBlockInfo={};
   cal.innerHTML=lhMonthDays(ref.year,ref.month).map(d0=>{
     const d=lhDayBounds(d0);
     const isToday=d.year===np.year&&d.month===np.month&&d.day===np.day;
@@ -1652,6 +1680,8 @@ function renderLineHoursCalendar(){
     const tracks=[1,2,3,4].map(line=>`<div class="lh-slot" style="--c:var(--lh${line})"><span class="lh-ln">${line}</span>${past?'':lhChipsForDay(line,lanes[line],d)}</div>`).join('');
     return `<div class="cell lh-cell-day${d.dim?' dim':''}${isToday?' today':''}${past?' lh-past':''}" data-lh-day="${d.year}-${d.month}-${d.day}"><div class="dnum">${d.month}/${d.day}${isToday?' <span class="lh-today">today</span>':''}</div><div class="lh-tracks">${lhDayBackdrop(d)}${tracks}${nowLine}</div></div>`;
   }).join('');
+  const tap=$('#lhTapInfo');
+  if(tap&&tap.dataset.key&&tap.style.display!=='none'){const h=lhBlockDetail(tap.dataset.key);if(h)tap.innerHTML=h;}
   $('#lhSummaries').innerHTML=[1,2,3,4].map(line=>{
     const s=LH.lineSummary(lhItems,line,now), lane=lanes[line];
     const firstGap=lane.find(sg=>sg.kind==='gap'&&sg.hasWork);
@@ -1758,10 +1788,10 @@ $('#lhPrevWeek')?.addEventListener('click',()=>lhShiftMonth(-1));
 $('#lhNextWeek')?.addEventListener('click',()=>lhShiftMonth(1));
 $('#lhThisWeek')?.addEventListener('click',()=>{lhMonthRef=null;renderLineHoursCalendar();});
 $('#lhAddWorkBtn')?.addEventListener('click',()=>lhOpenModal(null,null));
-// Tap a busy bar to see its detail; click idle / out of work or an empty day to add work there. Shipments are edited in the work list.
+// Tap a busy bar to see which shipments it is and where the hours come from; click idle / out of work or an empty day to add work there. Shipments are edited in the work list.
 $('#lhCalendar')?.addEventListener('click',e=>{
   const busy=e.target.closest('[data-lh-busy]');
-  if(busy){const t=$('#lhTapInfo');if(t){t.textContent=busy.getAttribute('title')||'';t.style.display='';}return;}
+  if(busy){const t=$('#lhTapInfo');if(t){t.dataset.key=busy.dataset.lhBusy;t.innerHTML=lhBlockDetail(busy.dataset.lhBusy);t.style.display='';t.scrollIntoView({block:'nearest',behavior:'smooth'});}return;}
   const fill=e.target.closest('[data-lh-fill]');
   if(fill){lhOpenModal(null,new Date(fill.dataset.lhFill));return;}
   const cell=e.target.closest('[data-lh-day]');
@@ -1770,6 +1800,11 @@ $('#lhCalendar')?.addEventListener('click',e=>{
     let at=LH.laTime(y,m,d,7,0); const now=getNow(); if(at<now)at=now;
     lhOpenModal(null,at);
   }
+});
+$('#lhTapInfo')?.addEventListener('click',e=>{
+  const ed=e.target.closest('[data-lh-edit]');
+  if(ed){const it=lhItems.find(x=>String(x.id)===ed.dataset.lhEdit);if(it)lhOpenModal(it,null);return;}
+  if(e.target.closest('[data-lh-tapclose]')){const t=$('#lhTapInfo');t.style.display='none';t.dataset.key='';}
 });
 $('#lhfType')?.addEventListener('change',lhSyncModalType);
 $('#lhfUnknown')?.addEventListener('change',lhSyncModalType);
@@ -1939,7 +1974,7 @@ function renderAll(){
 // Bump BUILD_VERSION every deploy so we can tell at a glance whether a client is on the
 // latest JS. Visible in the header next to "Supply Chain Calendar". If you don't see this version,
 // you're on cached old JS — hard-refresh.
-const BUILD_VERSION = '2026-12-03-v15-lh-merged';
+const BUILD_VERSION = '2026-12-03-v16-lh-bardetail';
 let _refreshCallCount = 0;
 let _lastRefreshLog = Date.now();
 function bumpRefreshCounter(){
