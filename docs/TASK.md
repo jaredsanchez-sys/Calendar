@@ -1,120 +1,36 @@
-# Task — Toggle Ops Panels + Tent Pole Events
+# TASK — Line Hours tab (ARC Ops)
 
-## Summary
+Canonical spec: `docs/LINE_HOURS_SPEC.md` (copied into this repo). Read ALL of it before writing code. This file adds engineering constraints; where they conflict, the spec wins on behavior, this file wins on process.
 
-Two features for the ARC Ops calendar:
+## Process (hard rules)
+- Work on branch `feat/line-hours` (create from current `main`, 7bfc863). Never commit to or push `main`. Never force-push. Never merge.
+- Commit in logical steps, push the branch, then open a **draft** PR against `main` with `gh pr create --draft`. PR body: what it does in plain English, how to run the migration, test results, and a "Decisions a reasonable person could disagree with" section. End PR body with:
+  `🤖 Generated with [Claude Code](https://claude.com/claude-code)`
+- End every commit message with: `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`
+- Do NOT run `supabase/04_line_hours.sql` against any database. Do NOT touch `.env*`, Vercel settings, or prod data. No secrets in commits.
+- Do NOT change existing tabs, tables, or the Posted Hours → 7-day pallet projection path. Existing tests must still pass unchanged.
 
-1. **Hide operational panels behind a shared toggle.** The team only uses the calendar day-to-day — the Posted Hours / Inbound Hours / ARC Pallets / Completed ARCs panels should be hidden by default and reveal-able via a shared toggle in the top bar.
-2. **Tent Pole Events.** New event type ("Tent Pole") for multi-day retail moments (Black Friday, Amazon Prime Day, etc.) with start date, end date, and Amazon cut-off date. Render as a highlighted range on the calendar with a special cut-off day marker.
+## Engineering constraints
+1. **Pure scheduling module** `lib/linehours.ts` (no DOM, no Supabase) — this is where the logic and tests live:
+   - `addWorkingMinutes(start: Date, minutes: number): Date` built on `SCHEDULE` + `advanceWithinDay` from `lib/schedule.ts`. Do NOT copy or alter the schedule; import it. If start is outside a shift (after hours / weekend / in a break), begin at the next working minute. When a buffer ends exactly at a shift end, the next buffer must roll to the next shift start (see example 1).
+   - `readyTime(item)` per spec §5 (PO = +6h, +2h, +1h working; Scrape = +2h, +1h; Current = now).
+   - `scheduleLane(items, line, now)` per spec §6–7 → ordered segments `{kind: 'work'|'unconfirmed'|'gap', itemId?, start, end, hours}`. Priority only breaks ties among items ready when the line frees; never preempts. Current work burns down by working time since its `updated_at`; when remaining hits 0 and not Done, emit an `unconfirmed` segment (pick a sensible display length, e.g. until the next item can start or end of the visible week — document the choice) and no gap before it.
+   - Line summary: queued hours, runway (workable-now hours), first gap (start + length).
+   - Times are warehouse local time. The server/Vercel runs UTC — make sure ready times and "now" are computed in the warehouse timezone the existing code already uses (check how `calcFinish`/the prototype handle it and stay consistent; document it).
+2. **Tests** `tests/linehours.test.ts` (Vitest), must include exactly the four worked examples from spec §5 as named tests:
+   - PO Thu 7:00 → workable Fri 8:00 AM
+   - Scrape Tue 7:00 → workable Tue 10:10 AM
+   - PO Fri 9:00 → workable Mon 1:00 PM
+   - PO Thu 5:00 PM (after hours) → buffer starts Fri 7:00
+   Plus: first-ready ordering, priority tie-break without interruption, gap, not-confirmed burn-down (12h typed 7:00 → ~5.8h at 2:00 PM), Friday short day, weekend skip, per-line Done.
+3. **Data**: `supabase/04_line_hours.sql` creating `line_hours_items` and `line_hours_people` (seed the 9 names from spec §4), RLS/policies matching the pattern used in 02/03. Per-row upsert + 10s poll, following the existing surgical-write pattern in `lib/db.ts` (add new functions; don't alter existing ones' behavior). If the tables don't exist yet (Preview before Jared runs the SQL), the tab must show a clear "run 04_line_hours.sql" message instead of crashing or touching other tabs.
+4. **UI**: new "Line Hours" tab alongside existing ones, following however tabs are currently built (`lib/prototype.ts` / `prototype-body.ts`). Work-item table (spec §4, "Workable: …" live, "Updated 7:00 AM by Crystal", stale marker) + week calendar (spec §8: Mon–Fri, hour ticks, grey breaks, 4 lanes, colorblind-safe L1 blue / L2 orange / L3 green / L4 purple, light = current, full = incoming, striped = not confirmed, red-outline "GAP 3.5h", now line, ◀ ▶ This week, hover details, per-line summary).
+5. Run `npm test` and `npm run build`; both must pass before opening the PR. Put the test summary in the PR body.
+6. Add a short section to `docs/DEPLOY_NOTES.md` for this release (migration step, rollback = revert merge; tables are new).
 
-## Context
+## Done =
+Branch pushed, draft PR open, tests + build green, PR body complete. Print the PR URL as the last line of output.
 
-- Codebase: Next.js 15 + Supabase port of a single-file prototype.
-- Main file: `lib/prototype.ts` (~1200 lines) — prototype HTML/JS preserved verbatim, rendered via `dangerouslySetInnerHTML`.
-- Body markup helper: `lib/prototype-body.ts`.
-- Data layer: `lib/db.ts` — Supabase client wrapping tables: `events`, `manual_inbound`, `posted_rows`, `arc_pallets`, `completed_arcs`, `app_state`.
-- App-wide shared state already lives in `app_state` table — use it for the shared toggle.
-- No auth model — anyone with the URL can read/write. Admin/viewer toggle is client-side honor system.
-- Data refresh: 10s poll (realtime subscription was disabled per prior commit; keep that behavior).
-
-## Feature 1 — Shared "Show hours tracker" toggle
-
-**Behavior:**
-- Add a toggle switch in the top bar of the calendar, near the existing admin/viewer toggle.
-- Label: **"Show hours tracker"**.
-- Default: **OFF**.
-- State is **SHARED across all users** — persist to `app_state` table with key `show_hours_tracker` (boolean).
-- When **OFF**: hide the following UI regions entirely:
-  - Posted Hours panel (posted metrics, L1/L2/L3 hours displays)
-  - Inbound Hours panel (manual inbound rows, add/edit UI)
-  - ARC Pallets section
-  - Completed ARCs section
-  - Any admin controls scoped only to those panels
-- When **ON**: everything renders exactly as it does today.
-- Toggling updates the UI immediately (no page reload) and syncs to other open browsers within the poll interval (~10s).
-
-**Implementation notes:**
-- Read initial value from `app_state` (default `false` if row missing).
-- Write via the existing `app_state` update pattern.
-- Because `lib/prototype.ts` renders via `dangerouslySetInnerHTML`, follow the same handler pattern the admin/viewer toggle uses (querySelector + click handler + re-render affected regions).
-
-## Feature 2 — Tent Pole Events
-
-**Data model:**
-- Add three columns to the `events` table via a new migration file `supabase/02_tent_poles.sql`:
-  - `is_tent_pole boolean not null default false`
-  - `end_date date` (nullable — only set for tent poles)
-  - `cutoff_date date` (nullable — only set for tent poles)
-- Migration must be idempotent (`add column if not exists`).
-- Update `lib/db.ts` types + read/write functions to carry the new fields.
-
-**Add-event UI:**
-- In the existing "add event" dialog, add a new event-type option: **Tent Pole**.
-- When selected, reveal three date fields: **Start date**, **End date**, **Cut-off date**. Name (title) uses the existing event title field.
-- Validation:
-  - `end_date >= start_date` (block save if violated; show inline error).
-  - `cutoff_date` should typically be `<= start_date` — if not, show a soft warning but allow save.
-- Save writes: `is_tent_pole = true`, `date = start_date`, `end_date`, `cutoff_date`, name.
-
-**Calendar rendering:**
-- For every day cell whose date falls between a tent pole's `start_date` and `end_date` inclusive, render a colored highlight **strip across the top of the cell** showing the tent pole name.
-- **Color palette:**
-  - Base color: one neutral accent that matches the existing design and does NOT collide with existing event-type colors already in `lib/prototype.ts` / project CSS. Inspect the current palette and pick accordingly.
-  - When MULTIPLE tent poles overlap on the same day, **stack the strips vertically** and assign each a different color from a small palette (4–5 accent colors) that all fit the existing design.
-- On the **cut-off day** for a tent pole, render an additional badge in that day cell reading: **"Cutoff — X days out"** where X = days between the cutoff date and the tent pole's `start_date` (dynamic).
-  - Example: cutoff `2026-11-20`, start `2026-11-28` → "Cutoff — 8 days out".
-  - If cutoff is on the start date → "Cutoff — Day of".
-  - If cutoff is after start_date → "Cutoff — Past".
-- Both strip and cutoff badge are clickable → open the tent pole detail card.
-
-**Detail card:**
-- Reuse the existing event detail card pattern.
-- Additional fields for tent poles: End date, Cut-off date, and a status line — one of:
-  - "Starts in N days" (before start)
-  - "In progress: day X of Y" (currently between start and end)
-  - "Ended N days ago" (after end)
-
-**Editing / deleting:**
-- Admin can edit tent pole events (name + all three dates) via the same edit flow.
-- Admin can delete tent pole events.
-
-## Files that likely change
-
-- `supabase/02_tent_poles.sql` (new migration)
-- `lib/db.ts` (types + queries + app_state getter/setter for `show_hours_tracker`)
-- `lib/prototype.ts` (toggle handler, add-event dialog, calendar rendering, detail card)
-- `lib/prototype-body.ts` (top-bar toggle markup)
-- Whatever CSS holds the day-cell styles (add strip + cutoff badge classes)
-- New tests in `tests/`:
-  - `app_state.show_hours_tracker` round-trip
-  - Tent pole creation writes correct rows
-  - Day-cell coverage logic (given start/end, correct set of days are covered)
-  - Cutoff day-count math (all three branches: before, day-of, past)
-
-## Acceptance criteria
-
-- Fresh page load with default state shows calendar only (hours tracker hidden).
-- Flipping the toggle reveals the ops panels; refresh persists; another browser reflects the change within ~10s.
-- Admin can create a tent pole with name + start + end + cutoff. It appears on all days in range with a colored strip.
-- Cut-off day cell shows the correct dynamic day count.
-- Two overlapping tent poles show stacked, in different colors.
-- Admin can delete a tent pole; it disappears from all covered day cells immediately.
-- No regressions: existing events, admin/viewer toggle, and (when hours tracker is ON) all Posted/Inbound Hours flows still work exactly as before.
-- `npm run build` passes.
-- `npx vitest run` — all tests pass (existing + new).
-
-## Deploy
-
-- Commit each logical unit as its own commit with a clear message (e.g. "feat: shared show-hours-tracker toggle", "feat: tent pole events schema", "feat: tent pole rendering on calendar").
-- Push to `main`. Vercel will redeploy automatically.
-- In the final commit message (or a `docs/DEPLOY_NOTES.md` file), include:
-  - The path to the SQL migration file so Jared can run it manually in the Supabase SQL editor. **Do NOT run the migration automatically.**
-  - A short "what to click / test" summary for the live site once Vercel redeploys.
-
-## Guardrails
-
-- Do NOT touch `.env.local` or any real secrets.
-- Do NOT run destructive database operations.
-- Do NOT force-push to `main`.
-- Preserve the existing prototype code style (raw DOM manipulation via querySelector/innerHTML). Do NOT refactor into React state unless strictly required for a specific new piece.
-- If you hit a genuine product ambiguity (color choice, exact wording, edge case), pick the sensible default, note the choice in the commit message / PR body, and continue. Do NOT block on it.
+## ADDENDUM (from Main, 12/03) — binding decisions, override anything above
+1. **"Not confirmed" striped segment length:** from the moment the estimate runs out up to NOW only (the line is assumed still on it). Everything queued behind it on that line starts no earlier than now. Nothing is projected for it past now. No gap before or inside it.
+2. **Timezone:** all times (ready times, "now", burn-down, week boundaries, display) in **America/Los_Angeles**. Never use server UTC. Tests must pin the timezone explicitly.
