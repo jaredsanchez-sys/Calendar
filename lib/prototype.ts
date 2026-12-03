@@ -1,6 +1,8 @@
 // @ts-nocheck
 import * as db from './db';
 import * as tpole from './tentpole';
+import * as LH from './linehours';
+import { SCHEDULE as LH_SCHEDULE } from './schedule';
 import type { PrototypeState } from './db';
 
 let _initialized = false;
@@ -117,6 +119,13 @@ let editingTruckArcs=[];  // ARC keys selected onto the truck while editing an o
 let dragActive=false, dragLine=null, dragId=null;
 let nowOverride=null; // for live clock; null=real time
 
+// ===== Line Hours tab state (separate tables — supabase/04_line_hours.sql) =====
+let lhItems=[];
+let lhPeople=[];
+let lhAvailable=false;      // false until loadLineHours() confirms the tables exist
+let lhWeekRef=null;         // LA instant anchoring the displayed calendar week; null = this week
+let lhEditingAs='';         // not persisted — just stamps updatedBy on this browser's edits
+
 const $=s=>document.querySelector(s);
 const $$=s=>document.querySelectorAll(s);
 const fmtNum=n=>n==null?'':(Math.round(n*100)/100).toString();
@@ -130,11 +139,16 @@ function isTypingPosted(){
   if(a&&(a.id==='queueIn'||a.dataset.arcpal!==undefined))return true;
   return [...$$('[data-add-ship],[data-add-arc],[data-add-hrs],[data-add-pal]')].some(i=>i.value.trim()!=='');
 }
+function isTypingLH(){
+  const a=document.activeElement;
+  return !!(a&&a.closest&&(a.closest('#lhItemsTbl')||a.closest('#lhNamesOverlay')));
+}
 function tickClock(){
   const n=getNow();
   $('#clockT').textContent=n.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',second:'2-digit'});
   $('#clockD').textContent=n.toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric'});
   if($('#panel-posted').classList.contains('on')&&!isTypingPosted()&&!dragActive){renderDockSummary();renderPosted();}
+  if($('#panel-linehours').classList.contains('on')&&lhAvailable)renderLineHoursCalendar();
 }
 setInterval(tickClock,1000);
 
@@ -176,7 +190,7 @@ $('#hoursToggleCk')?.addEventListener('change',e=>{
 
 // ===== Tabs =====
 function switchTab(t){
-  if(!showHoursTracker&&t!=='cal')t='cal';  // the ops tabs don't exist while the tracker is hidden
+  if(!showHoursTracker&&t!=='cal'&&t!=='linehours')t='cal';  // the ops tabs don't exist while the tracker is hidden; Line Hours is its own tab, not gated by it
   armedDel=null;  // clear any pending delete confirmation when leaving the tab
   $$('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));
   $$('.panel').forEach(p=>p.classList.remove('on'));
@@ -1410,6 +1424,251 @@ $('#completedTbl').addEventListener('change',e=>{
   }
 });
 
+// ===== Line Hours tab =====
+// Separate Supabase tables (line_hours_items / line_hours_people), loaded and saved
+// independently of the rest of the app's data — see loadLineHours() / lhSaveItem().
+// "Edit access: same as the rest of the app" per the spec here means NOT admin-gated —
+// unlike every other tab, Line Hours inputs stay enabled for viewers too.
+async function loadLineHours(){
+  // Line Hours lives in its own tables, loaded via its own code path — a test harness
+  // (or an old deploy) mocking/missing just ../lib/db's other exports shouldn't crash
+  // the rest of the app, so every access to the loader is inside this one try/catch.
+  try{
+    const loader=db.loadLineHoursData;
+    if(typeof loader!=='function'){lhAvailable=false;return;}
+    const d=await loader();
+    lhItems=d.items;
+    lhPeople=d.people;
+    lhAvailable=true;
+    if(!lhPeople.includes(lhEditingAs))lhEditingAs=lhPeople[0]||'';
+  }catch(e){
+    lhAvailable=false;
+    if(!e||e.name!=='LineHoursTablesMissingError'){
+      // eslint-disable-next-line no-console
+      console.error('loadLineHours failed',e);
+    }
+  }
+}
+function lhTouch(it){
+  it.updatedAt=getNow().toISOString();
+  if(lhEditingAs)it.updatedBy=lhEditingAs;
+}
+function lhSaveItem(it){
+  const idx=lhItems.indexOf(it);
+  void db.upsertLineHoursItem(it, idx<0?lhItems.length:idx);
+}
+function renderLineHoursShell(){
+  const missingEl=$('#lhMissing'), bodyEl=$('#lhBody');
+  if(!missingEl||!bodyEl)return;
+  missingEl.style.display=lhAvailable?'none':'';
+  bodyEl.style.display=lhAvailable?'':'none';
+  if(!lhAvailable)return;
+  const sel=$('#lhEditingAs');
+  if(!lhPeople.includes(lhEditingAs))lhEditingAs=lhPeople[0]||'';
+  sel.innerHTML=lhPeople.map(p=>`<option value="${escH(p)}" ${p===lhEditingAs?'selected':''}>${escH(p)}</option>`).join('');
+  sel.value=lhEditingAs;
+}
+function renderLineHoursItems(){
+  const tbl=$('#lhItemsTbl'); if(!tbl)return;
+  if(!lhAvailable){tbl.innerHTML='';return;}
+  const now=getNow();
+  const typeOpts=t=>['PO','Scrape','Current'].map(o=>`<option value="${o}" ${o===t?'selected':''}>${o}</option>`).join('');
+  let html='<thead><tr><th>Name</th><th>Type</th><th>Date / time</th><th>Workable</th><th>L1</th><th>L2</th><th>L3</th><th>L4</th><th>Priority</th><th>Updated</th><th>Note</th><th></th></tr></thead><tbody>';
+  lhItems.forEach(it=>{
+    const stale=LH.isStale(it,now);
+    const workableTxt=it.type==='Current'?'now':LH.fmtLAWeekdayClock(LH.readyTime(it,now));
+    const dateVal=it.date?LH.toLAInputValue(new Date(it.date)):'';
+    const updatedTxt=it.updatedAt?`Updated ${LH.fmtLAClock(new Date(it.updatedAt))}${it.updatedBy?' by '+escH(it.updatedBy):''}`:'—';
+    html+=`<tr class="lhrow${stale?' lh-stale':''}" data-id="${escH(it.id)}">
+      <td><input data-lh-field="name" value="${escH(it.name)}" style="width:150px" placeholder="PO #, scrape name, ARC…"></td>
+      <td><select data-lh-field="type">${typeOpts(it.type)}</select></td>
+      <td>${it.type==='Current'?'<span style="color:var(--txt3)">—</span>':`<input type="datetime-local" data-lh-field="date" value="${dateVal}" style="font-size:11.5px;padding:5px 6px">`}</td>
+      <td class="lh-workable">${workableTxt}</td>
+      ${[1,2,3,4].map(line=>`<td><div class="lh-cell">
+        <input type="number" step="0.25" min="0" data-lh-hrs="${line}" value="${it.hours&&it.hours[line]?it.hours[line]:''}" placeholder="0">
+        <label><input type="checkbox" data-lh-done="${line}" ${it.done&&it.done[line]?'checked':''}>Done</label>
+      </div></td>`).join('')}
+      <td style="text-align:center"><input type="checkbox" data-lh-field="priority" ${it.priority?'checked':''} title="Jump ahead of non-priority items ready at the same moment"></td>
+      <td class="lh-updated">${updatedTxt}${stale?'<span class="lh-stale-mark">⚠ stale</span>':''}</td>
+      <td><input data-lh-field="note" value="${escH(it.note||'')}" style="width:120px" placeholder="optional"></td>
+      <td><button class="icon" data-lh-delete title="Delete">✕</button></td>
+    </tr>`;
+  });
+  html+=`<tr class="add-row">
+    <td><input id="lhAddName" placeholder="Name"></td>
+    <td><select id="lhAddType"><option value="PO">PO</option><option value="Scrape">Scrape</option><option value="Current">Current</option></select></td>
+    <td><input type="datetime-local" id="lhAddDate" style="font-size:11.5px;padding:5px 6px"></td>
+    <td></td>
+    ${[1,2,3,4].map(line=>`<td><input type="number" step="0.25" min="0" id="lhAddHrs${line}" placeholder="0" style="width:64px;padding:4px 6px;text-align:right"></td>`).join('')}
+    <td></td><td></td><td></td>
+    <td style="text-align:right"><button class="icon" id="lhAddItemBtn" title="Add item" style="color:var(--ok);font-size:16px">+</button></td>
+  </tr>`;
+  html+='</tbody>';
+  tbl.innerHTML=html;
+}
+function lhDayBounds(d){
+  const cfg=LH_SCHEDULE[d.weekday];
+  return {
+    ...d,cfg,
+    start:LH.laTime(d.year,d.month,d.day,Math.floor(cfg.start/60),cfg.start%60),
+    end:LH.laTime(d.year,d.month,d.day,Math.floor(cfg.end/60),cfg.end%60),
+  };
+}
+function lhRenderLane(line,dayBounds,now){
+  const segs=LH.scheduleLane(lhItems,line,now);
+  const dayHtml=dayBounds.map(d=>{
+    const total=d.end.getTime()-d.start.getTime();
+    let ticks='';
+    for(let m=d.cfg.start;m<=d.cfg.end;m+=60){
+      const t=LH.laTime(d.year,d.month,d.day,Math.floor(m/60),m%60);
+      const pct=(t.getTime()-d.start.getTime())/total*100;
+      ticks+=`<div class="lh-tick" style="left:${pct}%"></div>`;
+    }
+    const breaks=d.cfg.breaks.map(([s,dur])=>{
+      const bs=LH.laTime(d.year,d.month,d.day,Math.floor(s/60),s%60).getTime();
+      const be=LH.laTime(d.year,d.month,d.day,Math.floor((s+dur)/60),(s+dur)%60).getTime();
+      const left=(bs-d.start.getTime())/total*100, width=(be-bs)/total*100;
+      return `<div class="lh-break" style="left:${left}%;width:${width}%"></div>`;
+    }).join('');
+    const segHtml=segs.map(seg=>{
+      const s0=Math.max(seg.start.getTime(),d.start.getTime());
+      const e0=Math.min(seg.end.getTime(),d.end.getTime());
+      if(e0<=s0)return '';
+      const left=(s0-d.start.getTime())/total*100, width=(e0-s0)/total*100;
+      if(seg.kind==='gap'){
+        const label=`GAP ${seg.hours.toFixed(1)}h`;
+        return `<div class="lh-seg lh-gap" style="left:${left}%;width:${width}%" title="${escH(label)}">${width>8?escH(label):''}</div>`;
+      }
+      const item=lhItems.find(x=>String(x.id)===String(seg.itemId));
+      const isCurrent=item&&item.type==='Current';
+      const cls=seg.kind==='unconfirmed'?'lh-unconfirmed':(isCurrent?'lh-current':'lh-work');
+      const name=item?(item.name||item.type):'';
+      const ready=item?LH.fmtLAWeekdayClock(LH.readyTime(item,now)):'';
+      const tip=item?`${name} (${item.type}) — ${seg.hours.toFixed(1)}h — workable ${ready} — ${LH.fmtLAWeekdayClock(seg.start)} → ${LH.fmtLAWeekdayClock(seg.end)}`:'';
+      return `<div class="lh-seg ${cls}" style="left:${left}%;width:${width}%;background:var(--lh${line})" title="${escH(tip)}">${width>10?escH(name):''}</div>`;
+    }).join('');
+    let nowHtml='';
+    if(now.getTime()>=d.start.getTime()&&now.getTime()<=d.end.getTime()){
+      const pct=(now.getTime()-d.start.getTime())/total*100;
+      nowHtml=`<div class="lh-nowline" style="left:${pct}%"></div>`;
+    }
+    return `<div class="lh-daybox">${ticks}${breaks}${segHtml}${nowHtml}</div>`;
+  }).join('');
+  return `<div class="lh-lane"><span class="lh-lane-label">L${line}</span>${dayHtml}</div>`;
+}
+function renderLineHoursCalendar(){
+  const cal=$('#lhCalendar'); if(!cal)return;
+  if(!lhAvailable){cal.innerHTML='';$('#lhSummaries').innerHTML='';return;}
+  const now=getNow();
+  const anchor=lhWeekRef||now;
+  const dayBounds=LH.laWeekDates(anchor).map(lhDayBounds);
+  const DOWN=['Mon','Tue','Wed','Thu','Fri'];
+  $('#lhWeekLabel').textContent=`${dayBounds[0].month}/${dayBounds[0].day} – ${dayBounds[4].month}/${dayBounds[4].day}/${dayBounds[4].year}`;
+  cal.innerHTML=`<div class="lh-daycols">${dayBounds.map((d,i)=>`<div class="lh-daycol-hdr">${DOWN[i]} ${d.month}/${d.day}</div>`).join('')}</div>`
+    +[1,2,3,4].map(line=>lhRenderLane(line,dayBounds,now)).join('');
+  $('#lhSummaries').innerHTML=[1,2,3,4].map(line=>{
+    const s=LH.lineSummary(lhItems,line,now);
+    const gapTxt=s.firstGap?`${LH.fmtLAWeekdayClock(s.firstGap.start)} · ${s.firstGap.hours.toFixed(1)}h`:'none';
+    return `<div class="lh-summary">
+      <div class="lbl"><i class="dot" style="background:var(--lh${line})"></i>Line ${line}</div>
+      <div class="row"><span>Queued</span><b>${s.queuedHours.toFixed(1)}h</b></div>
+      <div class="row"><span>Runway now</span><b>${s.runwayHours.toFixed(1)}h</b></div>
+      <div class="row"><span>First gap</span><b>${gapTxt}</b></div>
+    </div>`;
+  }).join('');
+}
+function renderLhNames(){
+  $('#lhNamesList').innerHTML=lhPeople.length
+    ?lhPeople.map(p=>`<div class="lh-names"><span>${escH(p)}</span><button data-lh-del-name="${escH(p)}" title="Remove">✕</button></div>`).join('')
+    :'<div class="note">No names yet.</div>';
+}
+$('#lhEditingAs')?.addEventListener('change',e=>{lhEditingAs=e.target.value;});
+$('#lhManageNames')?.addEventListener('click',()=>{renderLhNames();$('#lhNamesOverlay').classList.add('on');});
+$('#lhNamesClose')?.addEventListener('click',()=>$('#lhNamesOverlay').classList.remove('on'));
+$('#lhAddNameBtn')?.addEventListener('click',()=>{
+  const input=$('#lhNewName'); const name=input.value.trim();
+  if(!name||lhPeople.includes(name)){input.value='';return;}
+  lhPeople.push(name);
+  void db.upsertLineHoursPerson(name, lhPeople.length-1);
+  input.value='';
+  renderLhNames();renderLineHoursShell();
+});
+$('#lhNamesList')?.addEventListener('click',e=>{
+  const b=e.target.closest('[data-lh-del-name]'); if(!b)return;
+  const name=b.dataset.lhDelName;
+  lhPeople=lhPeople.filter(n=>n!==name);
+  void db.deleteLineHoursPerson(name);
+  renderLhNames();renderLineHoursShell();
+});
+$('#lhPrevWeek')?.addEventListener('click',()=>{
+  const mon=LH.mondayOfLAWeek(lhWeekRef||getNow());
+  lhWeekRef=LH.laTime(mon.year,mon.month,mon.day-7,7,0);
+  renderLineHoursCalendar();
+});
+$('#lhNextWeek')?.addEventListener('click',()=>{
+  const mon=LH.mondayOfLAWeek(lhWeekRef||getNow());
+  lhWeekRef=LH.laTime(mon.year,mon.month,mon.day+7,7,0);
+  renderLineHoursCalendar();
+});
+$('#lhThisWeek')?.addEventListener('click',()=>{lhWeekRef=null;renderLineHoursCalendar();});
+$('#lhItemsTbl')?.addEventListener('change',e=>{
+  const tr=e.target.closest('tr.lhrow'); if(!tr)return;
+  const it=lhItems.find(x=>String(x.id)===tr.dataset.id); if(!it)return;
+  const fieldInput=e.target.closest('[data-lh-field]');
+  if(fieldInput){
+    const f=fieldInput.dataset.lhField;
+    if(f==='priority')it.priority=fieldInput.checked;
+    else if(f==='date'){const d=LH.fromLAInputValue(fieldInput.value);it.date=d?d.toISOString():null;}
+    else it[f]=fieldInput.value;
+    lhTouch(it);lhSaveItem(it);renderLineHoursItems();renderLineHoursCalendar();
+    return;
+  }
+  const hrsInput=e.target.closest('[data-lh-hrs]');
+  if(hrsInput){
+    const line=Number(hrsInput.dataset.lhHrs);
+    const v=parseFloat(hrsInput.value);
+    it.hours=it.hours||{};
+    it.hours[line]=isNaN(v)?0:Math.max(0,v);
+    lhTouch(it);lhSaveItem(it);renderLineHoursItems();renderLineHoursCalendar();
+    return;
+  }
+  const doneInput=e.target.closest('[data-lh-done]');
+  if(doneInput){
+    const line=Number(doneInput.dataset.lhDone);
+    it.done=it.done||{};
+    it.done[line]=doneInput.checked;
+    lhTouch(it);lhSaveItem(it);renderLineHoursItems();renderLineHoursCalendar();
+  }
+});
+$('#lhItemsTbl')?.addEventListener('click',e=>{
+  const del=e.target.closest('[data-lh-delete]');
+  if(del){
+    const tr=del.closest('tr.lhrow');
+    const id=tr.dataset.id;
+    if(!confirm('Delete this work item?'))return;
+    lhItems=lhItems.filter(x=>String(x.id)!==id);
+    void db.deleteLineHoursItem(id);
+    renderLineHoursItems();renderLineHoursCalendar();
+    return;
+  }
+  const add=e.target.closest('#lhAddItemBtn');
+  if(add){
+    const name=$('#lhAddName').value.trim();
+    if(!name){alert('Enter a name.');return;}
+    const type=$('#lhAddType').value;
+    const dateInputVal=$('#lhAddDate').value;
+    const date=type!=='Current'&&dateInputVal?(LH.fromLAInputValue(dateInputVal)||getNow()).toISOString():null;
+    const hours={};
+    [1,2,3,4].forEach(line=>{
+      const v=parseFloat($('#lhAddHrs'+line).value);
+      if(!isNaN(v)&&v>0)hours[line]=v;
+    });
+    const newItem={id:'lh'+Date.now(),name,type,date,hours,priority:false,done:{},updatedAt:getNow().toISOString(),updatedBy:lhEditingAs||undefined,note:''};
+    lhItems.push(newItem);
+    void db.upsertLineHoursItem(newItem, lhItems.length-1);
+    renderLineHoursItems();renderLineHoursCalendar();
+  }
+});
 
 const LS_KEY='arcOpsPrototypeV1'; // retained as a no-op constant; persistence is via db.ts
 const LS_BACKUP_KEY='arcOpsLastGoodBackup';
@@ -1494,6 +1753,7 @@ function renderAll(){
   $('#app').classList.toggle('admin',role==='admin');
   syncBidMarker();  // recompute the single auto bid marker before drawing anything
   renderCal();renderDockSummary();renderPosted();renderArcPallets();renderInbound();renderCompleted();
+  renderLineHoursShell();renderLineHoursItems();renderLineHoursCalendar();
   // persist() no longer fires on every render — multi-user safety requires surgical writes
   // from each mutation handler instead of full-state pushes. backupToLocalStorage hooks into
   // the 'arc-ops-state-changed' event dispatched by every db.xxx surgical write.
@@ -1502,7 +1762,7 @@ function renderAll(){
 // Bump BUILD_VERSION every deploy so we can tell at a glance whether a client is on the
 // latest JS. Visible in the header next to "ARC Ops". If you don't see this version,
 // you're on cached old JS — hard-refresh.
-const BUILD_VERSION = '2026-11-24-v11-save-guard';
+const BUILD_VERSION = '2026-12-03-v12-linehours';
 let _refreshCallCount = 0;
 let _lastRefreshLog = Date.now();
 function bumpRefreshCounter(){
@@ -1521,13 +1781,14 @@ function bumpRefreshCounter(){
   const stampEl=$('#buildStamp');
   if(stampEl)stampEl.textContent=`build ${BUILD_VERSION}`;
   await loadPersisted();
+  await loadLineHours();
   applyHoursTracker();
   tickClock();
   renderAll();
   // ===== Focus-poll sync: pick up writes from other devices =====
   async function refreshFromDb(){
     bumpRefreshCounter();
-    if(isTypingPosted()||dragActive)return;
+    if(isTypingPosted()||isTypingLH()||dragActive)return;
     if(db.isSyncBusy())return;  // a local save is debounced/in-flight/just-finished — don't stomp it
     try{
       const wasBlocked = !db.isReadyToWrite();  // initial load failed — must apply whatever we get
@@ -1549,6 +1810,9 @@ function bumpRefreshCounter(){
         showHoursTracker = incoming.showHoursTracker===true;
         applyHoursTracker();
       }
+      // line_hours_* writes also bump app_state.data_updated_at (same trigger), so this
+      // gate already covers Line-Hours-only changes from other browsers.
+      await loadLineHours();
       renderAll();
     }catch(e){
       // eslint-disable-next-line no-console
