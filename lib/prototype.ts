@@ -1585,6 +1585,16 @@ function renderLhNames(){
 $('#lhEditingAs')?.addEventListener('change',e=>{lhEditingAs=e.target.value;});
 $('#lhManageNames')?.addEventListener('click',()=>{renderLhNames();$('#lhNamesOverlay').classList.add('on');});
 $('#lhNamesClose')?.addEventListener('click',()=>$('#lhNamesOverlay').classList.remove('on'));
+// Tap support (phones/tablets have no hover): tapping a bar shows its details in a small popup.
+$('#lhCalendar')?.addEventListener('click',e=>{
+  const seg=e.target.closest('.lh-seg[title]'); let tip=$('#lhTip');
+  if(!seg){ if(tip)tip.remove(); return; }
+  if(!tip){ tip=document.createElement('div'); tip.id='lhTip'; tip.className='lh-tip'; document.body.appendChild(tip); }
+  tip.textContent=seg.getAttribute('title')||'';
+  const r=seg.getBoundingClientRect();
+  tip.style.left=Math.max(8,Math.min(window.innerWidth-280,r.left+window.scrollX))+'px';
+  tip.style.top=(r.bottom+window.scrollY+6)+'px';
+});
 $('#lhAddNameBtn')?.addEventListener('click',()=>{
   const input=$('#lhNewName'); const name=input.value.trim();
   if(!name||lhPeople.includes(name)){input.value='';return;}
