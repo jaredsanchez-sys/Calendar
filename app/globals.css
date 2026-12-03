@@ -235,6 +235,18 @@
   .lh-pastdue{display:inline-block;font-size:10px;font-weight:600;color:#1a1a1a;background:var(--warn);border-radius:4px;padding:0 5px;margin-top:3px}
   .lh-left{font-size:10.5px;color:var(--accent);white-space:nowrap}
   .lh-tapinfo{margin-top:10px;font-size:12.5px;color:var(--txt);background:var(--surface2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;overflow-x:auto}
+  .lh-pop{position:fixed;z-index:60;width:min(440px,calc(100vw - 16px));max-height:min(70vh,520px);overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.55);padding:12px 14px;font-size:13px;color:var(--txt)}
+  .lh-pop-h{display:flex;align-items:center;gap:8px;margin-bottom:8px;font-size:15px}
+  .lh-pop-h button{margin-left:auto}
+  .lh-pop-dot{width:12px;height:12px;border-radius:3px;background:var(--c)}
+  table.lh-pop-t{display:table;width:100%;white-space:normal;border-collapse:collapse;font-size:13px}
+  table.lh-pop-t th{text-align:left;font-size:11px;color:var(--txt3);font-weight:600;padding:4px 6px;border-bottom:1px solid var(--line)}
+  table.lh-pop-t td{padding:7px 6px;border-bottom:1px solid var(--line);vertical-align:middle}
+  table.lh-pop-t tr[data-lh-edit]{cursor:pointer}
+  table.lh-pop-t tr[data-lh-edit]:hover td{background:var(--surface2)}
+  .lh-pop-f{margin-top:8px;font-size:12px}
+  .lh-sum[data-lh-line]{cursor:pointer}
+  .lh-sum[data-lh-line]:hover{border-color:var(--c)}
   .lh-tap-h{display:flex;align-items:center;gap:6px;margin-bottom:6px}
   .lh-tap-h button{margin-left:auto}
   table.lh-tap-t{display:table;width:100%;white-space:normal;font-size:12px}

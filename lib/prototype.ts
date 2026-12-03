@@ -1582,6 +1582,40 @@ function lhFmtDate(dt){
 // continuous blocks (the work list is where shipments live). Striped = estimate ran out and
 // nobody has marked it done or updated it.
 let lhBlockInfo={};
+let lhPopLine=0;
+function lhShortDate(dt){const p=LH.laParts(dt);return `${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][p.weekday]} ${p.month}/${p.day} ${lhClock(dt)}`;}
+function lhLinePlan(line){
+  const now=getNow(), lane=lhLaneData(line,now), rows=[];
+  for(const sg of lane){
+    if(sg.kind!=='work'&&sg.kind!=='unconfirmed')continue;
+    const last=rows[rows.length-1];
+    if(last&&last.id===String(sg.itemId)){last.end=sg.end;last.unc=last.unc||sg.kind==='unconfirmed';continue;}
+    rows.push({id:String(sg.itemId),start:sg.start,end:sg.end,unc:sg.kind==='unconfirmed'});
+  }
+  const body=rows.map(r=>{
+    const it=lhItems.find(x=>String(x.id)===r.id); if(!it)return '';
+    const hrs=it.type==='Current'?LH.remainingHours(it,line,now):(+(it.hours&&it.hours[line])||0);
+    const tag=it.type==='Current'?'on floor':(it.type==='PO'?'PO':'Scrape');
+    return `<tr data-lh-edit="${escH(r.id)}"><td><b>${escH(it.name||it.type)}</b>${it.priority?' ★':''} <span class="lh-dim">${tag}</span>${r.unc?' <span class="lh-warn" title="Estimate used up, not marked done">⚠</span>':''}</td><td class="lh-num">${hrs.toFixed(1)}h</td><td class="lh-num">${lhShortDate(r.start)}</td><td class="lh-num">${lhShortDate(r.end)}</td></tr>`;
+  }).join('');
+  const tail=lane.find(sg=>sg.kind==='gap'&&sg.trailing&&sg.hasWork);
+  const unk=lhItems.filter(it=>it.type!=='Current'&&!it.date&&!(it.done&&it.done[line])&&+(it.hours&&it.hours[line])>0);
+  const total=rows.reduce((a,r)=>{const it=lhItems.find(x=>String(x.id)===r.id);return a+(it?(it.type==='Current'?LH.remainingHours(it,line,now):(+(it.hours&&it.hours[line])||0)):0);},0);
+  return `<div class="lh-pop-h" style="--c:var(--lh${line})"><span class="lh-pop-dot"></span><b>Line ${line}</b><span class="lh-dim">${total.toFixed(1)}h planned</span><button class="icon" data-lh-popclose title="Close">✕</button></div>
+  ${rows.length?`<table class="lh-pop-t"><thead><tr><th>Shipment</th><th>Hours</th><th>Start</th><th>Done</th></tr></thead><tbody>${body}</tbody></table>`:'<div class="lh-dim" style="padding:6px 0">Nothing planned.</div>'}
+  ${tail?`<div class="lh-pop-f lh-warn">Out of work ${escH(lhShortDate(tail.start))}</div>`:''}
+  ${unk.length?`<div class="lh-pop-f lh-dim">Arrival unknown (not scheduled): ${unk.map(it=>escH(it.name)+' '+(+it.hours[line]).toFixed(1)+'h').join(', ')}</div>`:''}
+  <div class="lh-pop-f lh-dim">Tap a shipment to edit it.</div>`;
+}
+function lhOpenPop(line,x,y){
+  const p=$('#lhPop'); if(!p)return;
+  lhPopLine=line; p.innerHTML=lhLinePlan(line); p.style.display='block';
+  const w=p.offsetWidth,h=p.offsetHeight,vw=innerWidth,vh=innerHeight;
+  let left=x+14; if(left+w>vw-8)left=x-w-14; left=Math.max(8,Math.min(left,vw-w-8));
+  let top=y-20; top=Math.max(8,Math.min(top,vh-h-8));
+  p.style.left=left+'px'; p.style.top=top+'px';
+}
+function lhClosePop(){const p=$('#lhPop');if(p){p.style.display='none';}lhPopLine=0;}
 // Detail for a tapped bar: which shipments make up those hours and where the numbers come from.
 function lhBlockDetail(key){
   const b=lhBlockInfo[key]; if(!b)return '';
@@ -1684,11 +1718,10 @@ function renderLineHoursCalendar(){
     const isToday=d.year===np.year&&d.month===np.month&&d.day===np.day;
     const past=d.end.getTime()<now.getTime();
     const nowLine=isToday&&now>=d.start&&now<=d.end?`<i class="lh-now" style="left:${lhPct(now)}%"></i>`:'';
-    const tracks=[1,2,3,4].map(line=>`<div class="lh-slot" style="--c:var(--lh${line})"><span class="lh-ln">${line}</span>${past?'':lhChipsForDay(line,lanes[line],d)}</div>`).join('');
+    const tracks=[1,2,3,4].map(line=>`<div class="lh-slot" data-lh-line="${line}" style="--c:var(--lh${line})"><span class="lh-ln">${line}</span>${past?'':lhChipsForDay(line,lanes[line],d)}</div>`).join('');
     return `<div class="cell lh-cell-day${d.dim?' dim':''}${isToday?' today':''}${past?' lh-past':''}" data-lh-day="${d.year}-${d.month}-${d.day}"><div class="dnum">${d.month}/${d.day}${isToday?' <span class="lh-today">today</span>':''}</div><div class="lh-tracks">${lhDayBackdrop(d)}${tracks}${nowLine}</div></div>`;
   }).join('');
-  const tap=$('#lhTapInfo');
-  if(tap&&tap.dataset.key&&tap.style.display!=='none'){const h=lhBlockDetail(tap.dataset.key);if(h)tap.innerHTML=h;}
+  setTimeout(()=>{if(lhPopLine){const p=$('#lhPop');if(p&&p.style.display!=='none')p.innerHTML=lhLinePlan(lhPopLine);}},0);
   $('#lhSummaries').innerHTML=[1,2,3,4].map(line=>{
     const s=LH.lineSummary(lhItems,line,now), lane=lanes[line];
     const firstGap=lane.find(sg=>sg.kind==='gap'&&sg.hasWork);
@@ -1698,7 +1731,7 @@ function renderLineHoursCalendar(){
     else if(firstGap)status=`<span class="lh-warn">Idle <b>${escH(lhFmtDate(firstGap.start))}</b> · ${firstGap.hours.toFixed(1)}h</span>`;
     else status='Fully booked';
     const unk=s.unknownHours>0?`<span class="lh-unk">+ ${s.unknownHours.toFixed(1)}h arrival unknown</span>`:'';
-    return `<div class="lh-sum" style="--c:var(--lh${line})"><span class="lh-sum-l">Line ${line}</span><span><b>${s.queuedHours.toFixed(1)}h</b> scheduled</span><span>${status}</span>${unk}</div>`;
+    return `<div class="lh-sum" data-lh-line="${line}" title="Show everything planned on line ${line}" style="--c:var(--lh${line})"><span class="lh-sum-l">Line ${line}</span><span><b>${s.queuedHours.toFixed(1)}h</b> scheduled</span><span>${status}</span>${unk}</div>`;
   }).join('');
 }
 // ---- Add / edit work modal ----
@@ -1795,10 +1828,10 @@ $('#lhPrevWeek')?.addEventListener('click',()=>lhShiftMonth(-1));
 $('#lhNextWeek')?.addEventListener('click',()=>lhShiftMonth(1));
 $('#lhThisWeek')?.addEventListener('click',()=>{lhMonthRef=null;renderLineHoursCalendar();});
 $('#lhAddWorkBtn')?.addEventListener('click',()=>lhOpenModal(null,null));
-// Tap a busy bar to see which shipments it is and where the hours come from; click idle / out of work or an empty day to add work there. Shipments are edited in the work list.
+// Tap a busy bar (or a line's summary card) to pop up everything planned on that line; click idle / out of work or an empty day to add work there. Shipments are edited in the work list.
 $('#lhCalendar')?.addEventListener('click',e=>{
   const busy=e.target.closest('[data-lh-busy]');
-  if(busy){const t=$('#lhTapInfo');if(t){t.dataset.key=busy.dataset.lhBusy;t.innerHTML=lhBlockDetail(busy.dataset.lhBusy);t.style.display='';t.scrollIntoView({block:'nearest',behavior:'smooth'});}return;}
+  if(busy){e.stopPropagation();lhOpenPop(Number(busy.closest('[data-lh-line]').dataset.lhLine),e.clientX,e.clientY);return;}
   const fill=e.target.closest('[data-lh-fill]');
   if(fill){lhOpenModal(null,new Date(fill.dataset.lhFill));return;}
   const cell=e.target.closest('[data-lh-day]');
@@ -1808,11 +1841,19 @@ $('#lhCalendar')?.addEventListener('click',e=>{
     lhOpenModal(null,at);
   }
 });
-$('#lhTapInfo')?.addEventListener('click',e=>{
+$('#lhPop')?.addEventListener('click',e=>{
+  e.stopPropagation();
+  if(e.target.closest('[data-lh-popclose]')){lhClosePop();return;}
   const ed=e.target.closest('[data-lh-edit]');
-  if(ed){const it=lhItems.find(x=>String(x.id)===ed.dataset.lhEdit);if(it)lhOpenModal(it,null);return;}
-  if(e.target.closest('[data-lh-tapclose]')){const t=$('#lhTapInfo');t.style.display='none';t.dataset.key='';}
+  if(ed){const it=lhItems.find(x=>String(x.id)===ed.dataset.lhEdit);if(it){lhClosePop();lhOpenModal(it,null);}}
 });
+$('#lhSummaries')?.addEventListener('click',e=>{
+  const c=e.target.closest('[data-lh-line]'); if(!c)return;
+  e.stopPropagation(); lhOpenPop(Number(c.dataset.lhLine),e.clientX,e.clientY);
+});
+document.addEventListener('click',e=>{if(lhPopLine&&!e.target.closest('#lhPop'))lhClosePop();});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')lhClosePop();});
+addEventListener('scroll',()=>{if(lhPopLine)lhClosePop();},{passive:true});
 $('#lhfType')?.addEventListener('change',lhSyncModalType);
 $('#lhfUnknown')?.addEventListener('change',lhSyncModalType);
 $('#lhfDate')?.addEventListener('input',lhSyncModalType);
@@ -1981,7 +2022,7 @@ function renderAll(){
 // Bump BUILD_VERSION every deploy so we can tell at a glance whether a client is on the
 // latest JS. Visible in the header next to "Supply Chain Calendar". If you don't see this version,
 // you're on cached old JS — hard-refresh.
-const BUILD_VERSION = '2026-12-03-v17-lh-detailwording';
+const BUILD_VERSION = '2026-12-03-v18-lh-linepop';
 let _refreshCallCount = 0;
 let _lastRefreshLog = Date.now();
 function bumpRefreshCounter(){
