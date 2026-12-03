@@ -1713,7 +1713,7 @@ function showLoadBlock(detail){
     document.body.appendChild(el);
   }
   el.innerHTML=`<div style="max-width:520px;text-align:center;line-height:1.5">
-    <div style="font-size:20px;font-weight:600;margin-bottom:10px">Can't reach the ARC Ops database</div>
+    <div style="font-size:20px;font-weight:600;margin-bottom:10px">Can't reach the Supply Chain Calendar database</div>
     <div style="font-size:14px;opacity:.9">Your saved data is safe on the server — it just can't be loaded right now.
     Don't import or edit anything yet. This page retries every 10 seconds and will unlock by itself when the connection is back.</div>
     <div style="font-size:11px;opacity:.55;margin-top:14px">${String(detail||'').replace(/[<>&]/g,'')}</div>
@@ -1770,7 +1770,7 @@ function renderAll(){
 }
 // ===== Build stamp + diagnostic counter =====
 // Bump BUILD_VERSION every deploy so we can tell at a glance whether a client is on the
-// latest JS. Visible in the header next to "ARC Ops". If you don't see this version,
+// latest JS. Visible in the header next to "Supply Chain Calendar". If you don't see this version,
 // you're on cached old JS — hard-refresh.
 const BUILD_VERSION = '2026-12-03-v12-linehours';
 let _refreshCallCount = 0;
@@ -1901,7 +1901,7 @@ function openPrint(title,bodyHtml){
   </style>`;
   const w=window.open('','_blank');
   if(!w){alert('Pop-up blocked — allow pop-ups to print.');return;}
-  w.document.write(`<!doctype html><html><head><title>${title}</title>${css}</head><body><h1>ARC Ops — ${title}</h1><div class="sub">Generated ${new Date().toLocaleString()}</div>${bodyHtml}<button onclick="window.print()" style="margin-top:16px;padding:8px 16px">Print</button></body></html>`);
+  w.document.write(`<!doctype html><html><head><title>${title}</title>${css}</head><body><h1>Supply Chain Calendar — ${title}</h1><div class="sub">Generated ${new Date().toLocaleString()}</div>${bodyHtml}<button onclick="window.print()" style="margin-top:16px;padding:8px 16px">Print</button></body></html>`);
   w.document.close();
 }
 function printWeek(){
@@ -2032,7 +2032,7 @@ $('#importFile').onchange=e=>{
     let d;
     try{d=JSON.parse(reader.result);}catch(err){alert('That file is not valid JSON — import cancelled.');e.target.value='';return;}
     if(!d||!Array.isArray(d.events)||!d.posted||!d.posted[1]){
-      alert('This does not look like an ARC Ops backup file — import cancelled. Nothing was changed.');e.target.value='';return;
+      alert('This does not look like a Supply Chain Calendar backup file — import cancelled. Nothing was changed.');e.target.value='';return;
     }
     // Safety: refuse "empty" imports that would wipe non-empty current data unless user explicitly confirms.
     const incomingCounts={

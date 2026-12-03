@@ -2,7 +2,7 @@ export const PROTOTYPE_BODY_HTML = `
 <div class="wrap hours-off" id="app">
   <header>
     <div class="brand">
-      <h1>ARC Ops — Calendar &amp; Hours</h1>
+      <h1>Supply Chain Calendar — Calendar &amp; Hours</h1>
       <span id="buildStamp" style="font-size:10px;color:var(--txt3);margin-left:10px;font-variant-numeric:tabular-nums" title="If this changes after a hard-refresh, you're now on the latest code">build —</span>
     </div>
     <div style="display:flex;align-items:center;gap:14px">
