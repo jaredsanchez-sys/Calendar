@@ -350,6 +350,15 @@
     .modal{padding:16px;max-height:calc(100vh - 16px)}
   }
 
+/* Work list v2 — chip shading by status: floor = solid, incoming = light outline, unknown = hatched/faded */
+#lhItemsTbl tr.lhw-st-floor td:not(.lhw-zero):not(.lhw-done) .lhw-chip{background:color-mix(in srgb,var(--c) 42%,transparent);border:1px solid var(--c)}
+#lhItemsTbl tr.lhw-st-inc td:not(.lhw-zero):not(.lhw-done) .lhw-chip{background:color-mix(in srgb,var(--c) 7%,transparent);border:1.5px solid color-mix(in srgb,var(--c) 60%,transparent)}
+#lhItemsTbl tr.lhw-st-unk td:not(.lhw-zero):not(.lhw-done) .lhw-chip{background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--c) 14%,transparent) 0 5px,transparent 5px 10px);border:1px dashed color-mix(in srgb,var(--c) 55%,transparent);opacity:.75}
+.lhw-sw{display:inline-block;width:14px;height:10px;border-radius:3px;margin-right:7px;vertical-align:0;box-sizing:border-box}
+.lhw-sw-lhw-s-cur{background:color-mix(in srgb,var(--lh1) 42%,transparent);border:1px solid var(--lh1)}
+.lhw-sw-lhw-s-inc{background:color-mix(in srgb,var(--lh1) 7%,transparent);border:1.5px solid color-mix(in srgb,var(--lh1) 60%,transparent)}
+.lhw-sw-lhw-s-unk{background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--lh1) 20%,transparent) 0 3px,transparent 3px 6px);border:1px dashed color-mix(in srgb,var(--lh1) 55%,transparent)}
+
 /* Work list v2 — phone cards (must follow base #lhItemsTbl rules) */
 @media (max-width:760px){
     #lhItemsTbl,#lhItemsTbl.x{min-width:0;display:block}
