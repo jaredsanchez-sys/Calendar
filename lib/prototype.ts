@@ -1504,7 +1504,7 @@ function renderLineHoursItems(){
         <input type="number" step="0.25" min="0" data-lh-hrs="${l}" value="${h||''}" placeholder="–" aria-label="Line ${l} hours">
         <label class="lhw-dbtn" title="${d?'Done — untick to put the hours back':'Mark line '+l+' done'}"><input type="checkbox" data-lh-done="${l}" ${d?'checked':''}><span>${d?'✓ Done':'Done'}</span></label>
       </div></td>`;}).join('');
-    return `<tr class="lhrow lhw-${it.type.toLowerCase()}${stale?' lh-stale':''}${allDone?' lh-done-all':''}" data-id="${escH(it.id)}">
+    return `<tr class="lhrow lhw-${it.type.toLowerCase()}${!incoming?' lhw-st-floor':unknown?' lhw-st-unk':' lhw-st-inc'}${stale?' lh-stale':''}${allDone?' lh-done-all':''}" data-id="${escH(it.id)}">
       <td class="lhw-main">
         <div class="lhw-top"><input data-lh-field="name" value="${escH(it.name)}" class="lhw-name" placeholder="PO #, scrape, ARC…">
           <select data-lh-field="type" class="lhw-type">${typeOpts(it.type)}</select>
@@ -1526,7 +1526,7 @@ function renderLineHoursItems(){
     if(!list.length)return '';
     const sums=[1,2,3,4].map(l=>list.reduce((t,it)=>t+left(it,l),0));
     const all=sums.reduce((a,b)=>a+b,0);
-    return `<tr class="lhw-sec ${cls}"><td colspan="2"><b>${title}</b> <span>${list.length} · ${sub}</span></td>
+    return `<tr class="lhw-sec ${cls}"><td colspan="2"><i class="lhw-sw lhw-sw-${cls}"></i><b>${title}</b> <span>${list.length} · ${sub}</span></td>
       ${sums.map((v,i)=>`<td class="lhw-secsum" style="--c:var(--lh${i+1})">${v?fmtH(v)+'h':''}</td>`).join('')}<td class="lhw-secsum">${all?fmtH(all)+'h':''}</td><td></td></tr>`
       +list.map(row).join('');
   };
