@@ -1689,8 +1689,10 @@ function lhChipsForDay(line,lane,d){
     if(sg.kind==='work'||sg.kind==='unconfirmed'){
       if(e0<=s0)continue;
       const last=blocks[blocks.length-1];
+      const itm=lhItems.find(x=>x.id===sg.itemId);
+      const floor=!itm||itm.type==='Current';
       const part={itemId:sg.itemId,kind:sg.kind,s:s0,e:e0,segStart:st,segEnd:en,segHours:sg.hours};
-      if(last&&last.kind===sg.kind&&s0-last.e<=60000){last.e=e0;last.parts.push(part);} else blocks.push({kind:sg.kind,s:s0,e:e0,parts:[part]});
+      if(last&&last.kind===sg.kind&&last.floor===floor&&s0-last.e<=60000){last.e=e0;last.parts.push(part);} else blocks.push({kind:sg.kind,floor,s:s0,e:e0,parts:[part]});
       continue;
     }
     if(!sg.hasWork)continue;
@@ -1724,10 +1726,10 @@ function lhChipsForDay(line,lane,d){
     const unc=b.kind==='unconfirmed';
     const tip=unc
       ?`Line ${line} · ${hrs.toFixed(1)}h past its estimate, not marked done (${lhFmtDate(new Date(b.s))} → ${LH.fmtLAClock(new Date(b.e))}). Update the hours or mark Done in the work list.`
-      :`Line ${line} · busy ${lhFmtDate(new Date(b.s))} → ${LH.fmtLAClock(new Date(b.e))} · ${hrs.toFixed(1)}h of work`;
+      :`Line ${line} · ${b.floor?'on the floor':'incoming'} · busy ${lhFmtDate(new Date(b.s))} → ${LH.fmtLAClock(new Date(b.e))} · ${hrs.toFixed(1)}h of work`;
     const key=`${line}-${d.year}-${d.month}-${d.day}-${b.s}`;
     lhBlockInfo[key]={line,s:b.s,e:b.e,hrs,parts:b.parts};
-    return lhBar(unc?'lhb-unc':'lhb-inc',l,r,`data-lh-busy="${key}" title="${escH(tip)}"`,r-l>=13?`${hrs.toFixed(1)}h`:'',line);
+    return lhBar(unc?'lhb-unc':(b.floor?'lhb-inc':'lhb-in'),l,r,`data-lh-busy="${key}" title="${escH(tip)}"`,r-l>=13?`${hrs.toFixed(1)}h`:'',line);
   });
   // Lay bars left to right so nothing ever overlaps (a sliver can't cover its neighbour's label).
   const all=bars.concat(out).map(h=>{const m=h.match(/left:([\d.]+)%;width:([\d.]+)%/);return {h,l:+m[1],w:+m[2]};}).sort((a,b)=>a.l-b.l);
