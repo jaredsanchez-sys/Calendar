@@ -1477,50 +1477,71 @@ function renderLineHoursShell(){
 function renderLineHoursItems(){
   const tbl=$('#lhItemsTbl'); if(!tbl)return;
   if(!lhAvailable){tbl.innerHTML='';return;}
-  const now=getNow(), np=LH.laParts(now), todayStart=LH.laTime(np.year,np.month,np.day,0,0);
-  const typeOpts=t=>['PO','Scrape','Current'].map(o=>`<option value="${o}" ${o===t?'selected':''}>${o}</option>`).join('');
-  let html='<colgroup><col style="width:120px"><col style="width:112px"><col style="width:178px"><col style="width:120px"><col style="width:78px"><col style="width:78px"><col style="width:78px"><col style="width:78px"><col style="width:72px"><col style="width:110px"><col><col style="width:34px"></colgroup>';
-  html+='<thead><tr><th>Name</th><th>Type</th><th>Arrival / start</th><th>Workable</th><th>L1</th><th>L2</th><th>L3</th><th>L4</th><th>Priority</th><th>Updated</th><th>Note</th><th></th></tr></thead><tbody>';
-  lhItems.forEach(it=>{
+  const now=getNow();
+  const typeOpts=t=>['PO','Scrape','Current'].map(o=>`<option value="${o}" ${o===t?'selected':''}>${o==='Current'?'On floor':o}</option>`).join('');
+  const hrs=(it,l)=>it.hours&&it.hours[l]?Number(it.hours[l]):0;
+  const isDoneL=(it,l)=>!!(it.done&&it.done[l]);
+  const left=(it,l)=>isDoneL(it,l)?0:hrs(it,l);
+  const fmtH=v=>(Math.round(v*100)/100).toString();
+  const row=it=>{
     const stale=LH.isStale(it,now);
     const incoming=it.type!=='Current', unknown=incoming&&!it.date;
-    const allDone=[1,2,3,4].every(l=>!(it.hours&&it.hours[l])||(it.done&&it.done[l]));
-    let workableTxt;
-    if(!incoming)workableTxt='now';
-    else if(unknown)workableTxt='<span class="lh-unk">Arrival unknown<br>not on calendar</span>';
-    else workableTxt=escH(lhFmtDate(LH.readyTime(it,now)));
-    const dateVal=it.date?LH.toLAInputValue(new Date(it.date)):'';
-    const dateCell=!incoming?'<span style="color:var(--txt3)">—</span>'
-      :`<input type="datetime-local" data-lh-field="date" value="${dateVal}" class="lh-dt">
-        <label class="lh-unk-l" title="Waiting on the vendor for a date. Keeps it off the calendar until a date is entered."><input type="checkbox" data-lh-unknown ${unknown?'checked':''}>Unknown</label>`;
-    const updatedTxt=it.updatedAt?`${escH(lhFmtDate(new Date(it.updatedAt)))}${it.updatedBy?'<br>by '+escH(it.updatedBy):''}`:'—';
-    html+=`<tr class="lhrow${stale?' lh-stale':''}" data-id="${escH(it.id)}">
-      <td><input data-lh-field="name" value="${escH(it.name)}" class="lh-w100" placeholder="PO #, scrape, ARC…"></td>
-      <td><select data-lh-field="type">${typeOpts(it.type)}</select></td>
-      <td class="lh-datecell">${dateCell}</td>
-      <td class="lh-workable">${workableTxt}</td>
-      ${[1,2,3,4].map(line=>{
-        const h=it.hours&&it.hours[line]?it.hours[line]:0;
-        const left='';
-        return `<td><div class="lh-cell">
-        <input type="number" step="0.25" min="0" data-lh-hrs="${line}" value="${h||''}" placeholder="0">
-        <label><input type="checkbox" data-lh-done="${line}" ${it.done&&it.done[line]?'checked':''}>Done</label>${left}
-      </div></td>`;}).join('')}
-      <td style="text-align:center"><input type="checkbox" data-lh-field="priority" ${it.priority?'checked':''} title="Jump ahead of non-priority items ready at the same moment"></td>
-      <td class="lh-updated">${updatedTxt}${stale?'<span class="lh-stale-mark">⚠ stale</span>':''}</td>
-      <td><input data-lh-field="note" value="${escH(it.note||'')}" class="lh-w100" placeholder="optional" title="${escH(it.note||'')}"></td>
-      <td><button class="icon" data-lh-delete title="Delete">✕</button></td>
+    const tot=[1,2,3,4].reduce((t,l)=>t+left(it,l),0);
+    const allDone=[1,2,3,4].some(l=>hrs(it,l)>0)&&tot===0;
+    let when;
+    if(!incoming)when='<span class="lhw-now">● On the floor now</span>';
+    else{
+      const dateVal=it.date?LH.toLAInputValue(new Date(it.date)):'';
+      const ready=unknown?'<span class="lh-unk">Arrival unknown · not on calendar</span>'
+        :`<span class="lhw-ready">Workable <b>${escH(lhFmtDate(LH.readyTime(it,now)))}</b></span>`;
+      when=`<input type="datetime-local" data-lh-field="date" value="${dateVal}" class="lh-dt" title="${it.type==='Scrape'?'Verify / upload starts':'Arrival date & time'}">
+        <div class="lhw-when2">${ready}<label class="lh-unk-l" title="Waiting on the vendor for a date. Keeps it off the calendar until a date is entered."><input type="checkbox" data-lh-unknown ${unknown?'checked':''}>Unknown</label></div>`;
+    }
+    const upd=it.updatedAt?`Updated ${escH(lhFmtDate(new Date(it.updatedAt)))}${it.updatedBy?' · '+escH(it.updatedBy):''}`:'';
+    const cells=[1,2,3,4].map(l=>{
+      const h=hrs(it,l), d=isDoneL(it,l);
+      return `<td class="lhw-h${h?'':' lhw-zero'}${d?' lhw-done':''}" style="--c:var(--lh${l})"><div class="lhw-chip"><span class="lhw-ln">L${l}</span>
+        <input type="number" step="0.25" min="0" data-lh-hrs="${l}" value="${h||''}" placeholder="–" aria-label="Line ${l} hours">
+        <label class="lhw-dbtn" title="${d?'Done — untick to put the hours back':'Mark line '+l+' done'}"><input type="checkbox" data-lh-done="${l}" ${d?'checked':''}><span>${d?'✓ Done':'Done'}</span></label>
+      </div></td>`;}).join('');
+    return `<tr class="lhrow lhw-${it.type.toLowerCase()}${stale?' lh-stale':''}${allDone?' lh-done-all':''}" data-id="${escH(it.id)}">
+      <td class="lhw-main">
+        <div class="lhw-top"><input data-lh-field="name" value="${escH(it.name)}" class="lhw-name" placeholder="PO #, scrape, ARC…">
+          <select data-lh-field="type" class="lhw-type">${typeOpts(it.type)}</select>
+          <label class="lhw-star" title="Priority: jump ahead of non-priority items ready at the same moment"><input type="checkbox" data-lh-field="priority" ${it.priority?'checked':''}><span>★</span></label></div>
+        <input data-lh-field="note" value="${escH(it.note||'')}" class="lhw-note" placeholder="Add a note…" title="${escH(it.note||'')}">
+        <div class="lhw-upd">${upd}${stale?'<span class="lh-stale-mark">⚠ stale</span>':''}</div>
+      </td>
+      <td class="lhw-when">${when}</td>
+      ${cells}
+      <td class="lhw-tot">${tot?fmtH(tot)+'h':'<span class="lhw-dash">–</span>'}</td>
+      <td class="lhw-del"><button class="icon" data-lh-delete title="Delete">✕</button></td>
     </tr>`;
-  });
-  html+=`<tr class="add-row">
-    <td><input id="lhAddName" placeholder="Name" class="lh-w100"></td>
-    <td><select id="lhAddType"><option value="PO">PO</option><option value="Scrape">Scrape</option><option value="Current">Current</option></select></td>
-    <td><input type="datetime-local" id="lhAddDate" class="lh-dt" title="Leave blank if the arrival date is unknown"></td>
-    <td class="lh-workable" style="color:var(--txt3)">blank date = unknown</td>
-    ${[1,2,3,4].map(line=>`<td><input type="number" step="0.25" min="0" id="lhAddHrs${line}" placeholder="0" class="lh-w100" style="text-align:right;width:100%;padding:4px 6px"></td>`).join('')}
-    <td></td><td></td><td></td>
-    <td style="text-align:right"><button class="icon" id="lhAddItemBtn" title="Add item" style="color:var(--ok);font-size:16px">+</button></td>
-  </tr>`;
+  };
+  const cur=lhItems.filter(it=>it.type==='Current');
+  const dated=lhItems.filter(it=>it.type!=='Current'&&it.date)
+    .map(it=>({it,t:LH.readyTime(it,now).getTime()})).sort((x,y)=>x.t-y.t).map(x=>x.it);
+  const unk=lhItems.filter(it=>it.type!=='Current'&&!it.date);
+  const sec=(title,sub,list,cls)=>{
+    if(!list.length)return '';
+    const sums=[1,2,3,4].map(l=>list.reduce((t,it)=>t+left(it,l),0));
+    const all=sums.reduce((a,b)=>a+b,0);
+    return `<tr class="lhw-sec ${cls}"><td colspan="2"><b>${title}</b> <span>${list.length} · ${sub}</span></td>
+      ${sums.map((v,i)=>`<td class="lhw-secsum" style="--c:var(--lh${i+1})">${v?fmtH(v)+'h':''}</td>`).join('')}<td class="lhw-secsum">${all?fmtH(all)+'h':''}</td><td></td></tr>`
+      +list.map(row).join('');
+  };
+  const sumAll=[1,2,3,4].map(l=>lhItems.reduce((t,it)=>t+(it.type!=='Current'&&!it.date?0:left(it,l)),0));
+  let html='<colgroup><col style="width:300px"><col style="width:230px"><col style="width:96px"><col style="width:96px"><col style="width:96px"><col style="width:96px"><col style="width:70px"><col style="width:36px"></colgroup>';
+  html+=`<thead><tr><th>Shipment</th><th>Arrival / start</th>${[1,2,3,4].map(l=>`<th class="lhw-lh" style="--c:var(--lh${l})"><span class="lhw-dot"></span>Line ${l}</th>`).join('')}<th class="lhw-tot">Total</th><th></th></tr></thead><tbody>`;
+  html+=sec('On the floor','in work now',cur,'lhw-s-cur');
+  html+=sec('Incoming','in the order they become workable',dated,'lhw-s-inc');
+  html+=sec('Arrival unknown','not on the calendar until a date is set',unk,'lhw-s-unk');
+  html+=`<tr class="lhw-grand"><td colspan="2">Total on the calendar</td>${sumAll.map((v,i)=>`<td style="--c:var(--lh${i+1})">${fmtH(v)}h</td>`).join('')}<td>${fmtH(sumAll.reduce((a,b)=>a+b,0))}h</td><td></td></tr>`;
+  html+=`<tr class="add-row"><td class="lhw-main"><div class="lhw-top"><input id="lhAddName" placeholder="+ New shipment name" class="lhw-name">
+      <select id="lhAddType" class="lhw-type"><option value="PO">PO</option><option value="Scrape">Scrape</option><option value="Current">On floor</option></select></div></td>
+    <td class="lhw-when"><input type="datetime-local" id="lhAddDate" class="lh-dt" title="Leave blank if the arrival date is unknown"><div class="lhw-when2"><span class="lhw-dash">blank date = unknown</span></div></td>
+    ${[1,2,3,4].map(l=>`<td class="lhw-h" style="--c:var(--lh${l})"><div class="lhw-chip"><span class="lhw-ln">L${l}</span><input type="number" step="0.25" min="0" id="lhAddHrs${l}" placeholder="0"></div></td>`).join('')}
+    <td></td><td class="lhw-del"><button class="icon" id="lhAddItemBtn" title="Add item" style="color:var(--ok);font-size:18px">+</button></td></tr>`;
   html+='</tbody>';
   tbl.innerHTML=html;
 }
