@@ -258,6 +258,7 @@
   .lhb{position:absolute;top:0;bottom:0;border-radius:4px;font-size:12px;font-weight:600;line-height:24px;padding:0 4px;white-space:nowrap;overflow:hidden;text-overflow:clip;text-align:center;cursor:pointer;z-index:2;box-sizing:border-box}
   .lhb-cur{background:color-mix(in srgb,var(--c) 30%,transparent);border:1px solid var(--c);color:var(--txt)}
   .lhb-inc{background:var(--c);color:#fff}
+  .lhb-in{background:color-mix(in srgb,var(--c) 22%,transparent);border:1.5px solid var(--c);color:var(--txt)}
   .lhb-unc{background:repeating-linear-gradient(45deg,color-mix(in srgb,var(--c) 45%,transparent) 0 4px,transparent 4px 8px);border:1px solid var(--c);color:var(--txt)}
   .lhb-idle{border:1px dashed var(--danger);color:#fca5a5;background:rgba(239,68,68,.1)}
   .lhb-out{border:1px dashed var(--warn);color:#fcd88a;background:rgba(245,158,11,.1)}
