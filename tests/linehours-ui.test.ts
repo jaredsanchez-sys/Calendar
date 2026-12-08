@@ -317,3 +317,145 @@ describe('Line Hours tab — tables present', () => {
     expect(dbCalls.deleteLineHoursPerson).toHaveBeenCalledWith('Aziel');
   });
 });
+
+describe('Line Hours tab — shipment focus & calendar mapping', () => {
+  // Two "Current" items on the same line queue back-to-back starting the next working moment
+  // (Monday 2026-11-16, since the fake clock is a Sunday) — a single merged busy bar made up of
+  // two shipments, which is exactly the case the segment dividers / focus mode exist for.
+  function seedTwoItemsSameLine() {
+    return {
+      items: [
+        {
+          id: 'itA',
+          name: 'Alpha Shipment',
+          type: 'Current',
+          date: null,
+          hours: { 1: 4 },
+          priority: false,
+          done: {},
+          updatedAt: '2026-11-15T12:00:00.000Z',
+          updatedBy: 'Jared',
+          note: '',
+        },
+        {
+          id: 'itB',
+          name: 'Beta Shipment',
+          type: 'Current',
+          date: null,
+          hours: { 1: 3 },
+          priority: false,
+          done: {},
+          updatedAt: '2026-11-15T12:00:00.000Z',
+          updatedBy: 'Jared',
+          note: '',
+        },
+        // A single-shipment block on a different line — used to confirm focus dims bars outside
+        // the focused shipment, not just the other segment inside its own bar.
+        {
+          id: 'itC',
+          name: 'Gamma Shipment',
+          type: 'Current',
+          date: null,
+          hours: { 2: 1 },
+          priority: false,
+          done: {},
+          updatedAt: '2026-11-15T12:00:00.000Z',
+          updatedBy: 'Jared',
+          note: '',
+        },
+      ],
+      people: ['Jared'],
+    };
+  }
+
+  const dayCell = () => $('[data-lh-day="2026-11-16"] [data-lh-line="1"]')!;
+
+  it('splits a multi-shipment busy bar into per-shipment dividers, quiet by default', async () => {
+    lineHoursResult = () => Promise.resolve(seedTwoItemsSameLine());
+    await boot();
+    switchToLineHours();
+    const cell = dayCell();
+    const segs = $$('[data-lh-seg]').filter((el) => cell.contains(el));
+    expect(segs.length).toBe(2);
+    expect(segs.map((s) => s.dataset.lhSeg)).toEqual(['itA', 'itB']);
+    // No focus active: no highlight, no name leaking into the bar's own label.
+    expect(cell.querySelector('.lh-seg-on')).toBeNull();
+    expect(cell.textContent).not.toContain('Alpha Shipment');
+    expect(cell.textContent).not.toContain('Beta Shipment');
+  });
+
+  it('focusing a shipment from the Line popup highlights its slice and dims everything else', async () => {
+    lineHoursResult = () => Promise.resolve(seedTwoItemsSameLine());
+    await boot();
+    switchToLineHours();
+    const bar = dayCell().querySelector('[data-lh-busy]')!;
+    click(bar);
+    expect(($('#lhPop') as HTMLElement).style.display).toBe('block');
+    click($('#lhPop [data-lh-focus="itA"]')!);
+    // The popup closes so it doesn't cover the days that just lit up.
+    expect(($('#lhPop') as HTMLElement).style.display).not.toBe('block');
+    expect(($('#lhFocusBar') as HTMLElement).style.display).not.toBe('none');
+    expect($('#lhFocusBar')!.textContent).toContain('Alpha Shipment');
+    const cell = dayCell();
+    const segA = cell.querySelector('[data-lh-seg="itA"]')!;
+    const segB = cell.querySelector('[data-lh-seg="itB"]')!;
+    expect(segA.classList.contains('lh-seg-on')).toBe(true);
+    expect(segB.classList.contains('lh-seg-dim')).toBe(true);
+    expect(segA.textContent).toContain('Alpha Shipment');
+    // A single-shipment bar on a different line (unrelated to the focused shipment) is dimmed too.
+    const otherLineBar = $('[data-lh-day="2026-11-16"] [data-lh-line="2"] [data-lh-busy]');
+    expect(otherLineBar!.classList.contains('lhb-dim')).toBe(true);
+  });
+
+  it('Esc and the focus chip both clear focus', async () => {
+    lineHoursResult = () => Promise.resolve(seedTwoItemsSameLine());
+    await boot();
+    switchToLineHours();
+    click(dayCell().querySelector('[data-lh-busy]')!);
+    click($('#lhPop [data-lh-focus="itA"]')!);
+    expect(($('#lhFocusBar') as HTMLElement).style.display).not.toBe('none');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(($('#lhFocusBar') as HTMLElement).style.display).toBe('none');
+    expect(dayCell().querySelector('.lh-seg-on')).toBeNull();
+    // Re-focus, then clear via the chip's ✕ button instead of Esc.
+    click(dayCell().querySelector('[data-lh-busy]')!);
+    click($('#lhPop [data-lh-focus="itA"]')!);
+    expect(($('#lhFocusBar') as HTMLElement).style.display).not.toBe('none');
+    click($('#lhFocusBar [data-lh-unfocus]')!);
+    expect(($('#lhFocusBar') as HTMLElement).style.display).toBe('none');
+  });
+
+  it('clicking a shipment\'s own slice on the calendar focuses it and jumps to its work-list row', async () => {
+    lineHoursResult = () => Promise.resolve(seedTwoItemsSameLine());
+    await boot();
+    switchToLineHours();
+    const segB = dayCell().querySelector('[data-lh-seg="itB"]')!;
+    click(segB);
+    expect(($('#lhFocusBar') as HTMLElement).style.display).not.toBe('none');
+    expect($('#lhFocusBar')!.textContent).toContain('Beta Shipment');
+    let row: HTMLElement | null = null;
+    for (const tr of $$('#lhItemsTbl tr.lhrow')) if (tr.dataset.id === 'itB') row = tr;
+    expect(row).not.toBeNull();
+    expect(row!.classList.contains('lh-row-flash')).toBe(true);
+    vi.advanceTimersByTime(2000);
+    expect(row!.classList.contains('lh-row-flash')).toBe(false);
+  });
+
+  it('clears focus when the focused shipment is deleted', async () => {
+    lineHoursResult = () => Promise.resolve(seedTwoItemsSameLine());
+    await boot();
+    switchToLineHours();
+    click(dayCell().querySelector('[data-lh-busy]')!);
+    click($('#lhPop [data-lh-focus="itA"]')!);
+    expect(($('#lhFocusBar') as HTMLElement).style.display).not.toBe('none');
+    const spy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    let delBtn: HTMLElement | null = null;
+    for (const tr of $$('#lhItemsTbl tr.lhrow')) {
+      if (tr.dataset.id === 'itA') delBtn = tr.querySelector('[data-lh-delete]');
+    }
+    click(delBtn!);
+    expect(dbCalls.deleteLineHoursItem).toHaveBeenCalledWith('itA');
+    expect(($('#lhFocusBar') as HTMLElement).style.display).toBe('none');
+    spy.mockRestore();
+  });
+});
