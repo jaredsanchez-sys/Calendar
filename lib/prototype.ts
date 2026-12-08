@@ -2,6 +2,7 @@
 import * as db from './db';
 import * as tpole from './tentpole';
 import * as LH from './linehours';
+import * as LHPO from './poconfirm';
 import { SCHEDULE as LH_SCHEDULE } from './schedule';
 import type { PrototypeState } from './db';
 
@@ -1464,6 +1465,62 @@ function lhSaveItem(it){
   const idx=lhItems.indexOf(it);
   void db.upsertLineHoursItem(it, idx<0?lhItems.length:idx);
 }
+// ===== CONFIRMED vs TENTATIVE incoming POs (view-only; see lib/poconfirm.ts) =====
+// Source of truth is the main calendar's `events` (already-loaded state, read-only here).
+// Nothing here ever writes to line_hours_items or events — effective arrival is a per-render
+// substitution fed into the existing scheduling functions, never persisted.
+function lhPoStatus(it,now){
+  return LHPO.poStatus(it, events, now);
+}
+// A view copy of an item with its effective arrival substituted in place of its own date, for
+// feeding into LH.scheduleLane / LH.lineSummary / LH.readyTime. Display code that needs the
+// shipment's own (editable) date — e.g. the date input itself — must keep using the raw item.
+function lhViewItem(it,now){
+  const st=lhPoStatus(it,now);
+  return st.effectiveArrival?{...it,date:st.effectiveArrival.toISOString()}:it;
+}
+function lhViewItems(now){
+  return lhItems.map(it=>lhViewItem(it,now));
+}
+// Splits a line's queued hours (same inclusion rule as LH.lineSummary's queuedHours) into
+// confirmed (incl. confirmed-no-time) vs tentative buckets, so the two always sum to the total.
+function lhConfirmSplit(line,now){
+  let conf=0,tent=0;
+  for(const it of lhItems){
+    if(it.done&&it.done[line])continue;
+    const h=+(it.hours&&it.hours[line])||0;
+    if(h<=0)continue;
+    const vIt=lhViewItem(it,now);
+    if(it.type!=='Current'&&!vIt.date)continue;
+    const contribution=it.type==='Current'?LH.remainingHours(it,line,now):h;
+    if(lhPoStatus(it,now).status==='tentative')tent+=contribution; else conf+=contribution;
+  }
+  return {conf,tent};
+}
+// "Wed 12/09 11:00" for the work-list status pill.
+function lhFmtDateShort(dt){
+  const p=LH.laParts(dt);
+  return `${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][p.weekday]} ${p.month}/${p.day} ${lhClock(dt)}`;
+}
+function lhPoPillHtml(it,now){
+  if(it.type==='Current')return '';
+  const res=lhPoStatus(it,now);
+  let main,extra='';
+  if(res.status==='confirmed'){
+    main='<span class="lh-pill lh-pill-conf">Confirmed</span>';
+    if(res.event&&res.effectiveArrival)extra=' · '+escH(lhFmtDateShort(res.effectiveArrival));
+  }else if(res.status==='confirmed_tba'){
+    main='<span class="lh-pill lh-pill-conf">Confirmed</span>';
+    extra=' · time TBA';
+  }else{
+    main='<span class="lh-pill lh-pill-tent">Tentative</span>';
+  }
+  const link=res.event
+    ?`<button type="button" class="lh-pill-link" data-lh-openev="${res.event.id}">calendar event</button>`
+    :'<span class="lh-pill-noev">no calendar event</span>';
+  const mismatch=res.dateMismatch?` <span class="lh-pill-mismatch">calendar says ${escH(res.dateMismatch)}</span>`:'';
+  return `<div class="lh-pill-row">${main}${extra} ${link}${mismatch}</div>`;
+}
 function renderLineHoursShell(){
   const missingEl=$('#lhMissing'), bodyEl=$('#lhBody');
   if(!missingEl||!bodyEl)return;
@@ -1485,8 +1542,9 @@ function renderLineHoursItems(){
   const left=(it,l)=>isDoneL(it,l)?0:hrs(it,l);
   const fmtH=v=>(Math.round(v*100)/100).toString();
   const row=it=>{
-    const stale=LH.isStale(it,now);
-    const incoming=it.type!=='Current', unknown=incoming&&!it.date;
+    const vIt=lhViewItem(it,now);
+    const stale=LH.isStale(vIt,now);
+    const incoming=it.type!=='Current', unknown=incoming&&!vIt.date;
     const tot=[1,2,3,4].reduce((t,l)=>t+left(it,l),0);
     const allDone=[1,2,3,4].some(l=>hrs(it,l)>0)&&tot===0;
     let when;
@@ -1494,9 +1552,10 @@ function renderLineHoursItems(){
     else{
       const dateVal=it.date?LH.toLAInputValue(new Date(it.date)):'';
       const ready=unknown?'<span class="lh-unk">Arrival unknown · not on calendar</span>'
-        :`<span class="lhw-ready">Workable <b>${escH(lhFmtDate(LH.readyTime(it,now)))}</b></span>`;
+        :`<span class="lhw-ready">Workable <b>${escH(lhFmtDate(LH.readyTime(vIt,now)))}</b></span>`;
       when=`<input type="datetime-local" data-lh-field="date" value="${dateVal}" class="lh-dt" title="${it.type==='Scrape'?'Verify / upload starts':'Arrival date & time'}">
-        <div class="lhw-when2">${ready}<label class="lh-unk-l" title="Waiting on the vendor for a date. Keeps it off the calendar until a date is entered."><input type="checkbox" data-lh-unknown ${unknown?'checked':''}>Unknown</label></div>`;
+        <div class="lhw-when2">${ready}<label class="lh-unk-l" title="Waiting on the vendor for a date. Keeps it off the calendar until a date is entered."><input type="checkbox" data-lh-unknown ${unknown?'checked':''}>Unknown</label></div>
+        ${lhPoPillHtml(it,now)}`;
     }
     const upd=it.updatedAt?`Updated ${escH(lhFmtDate(new Date(it.updatedAt)))}${it.updatedBy?' · '+escH(it.updatedBy):''}`:'';
     const cells=[1,2,3,4].map(l=>{
@@ -1520,9 +1579,9 @@ function renderLineHoursItems(){
     </tr>`;
   };
   const cur=lhItems.filter(it=>it.type==='Current');
-  const dated=lhItems.filter(it=>it.type!=='Current'&&it.date)
-    .map(it=>({it,t:LH.readyTime(it,now).getTime()})).sort((x,y)=>x.t-y.t).map(x=>x.it);
-  const unk=lhItems.filter(it=>it.type!=='Current'&&!it.date);
+  const dated=lhItems.filter(it=>it.type!=='Current'&&lhViewItem(it,now).date)
+    .map(it=>({it,t:LH.readyTime(lhViewItem(it,now),now).getTime()})).sort((x,y)=>x.t-y.t).map(x=>x.it);
+  const unk=lhItems.filter(it=>it.type!=='Current'&&!lhViewItem(it,now).date);
   const sec=(title,sub,list,cls)=>{
     if(!list.length)return '';
     const sums=[1,2,3,4].map(l=>list.reduce((t,it)=>t+left(it,l),0));
@@ -1531,7 +1590,7 @@ function renderLineHoursItems(){
       ${sums.map((v,i)=>`<td class="lhw-secsum" style="--c:var(--lh${i+1})">${v?fmtH(v)+'h':''}</td>`).join('')}<td class="lhw-secsum">${all?fmtH(all)+'h':''}</td><td></td></tr>`
       +list.map(row).join('');
   };
-  const sumAll=[1,2,3,4].map(l=>lhItems.reduce((t,it)=>t+(it.type!=='Current'&&!it.date?0:left(it,l)),0));
+  const sumAll=[1,2,3,4].map(l=>lhItems.reduce((t,it)=>t+(it.type!=='Current'&&!lhViewItem(it,now).date?0:left(it,l)),0));
   let html='<colgroup><col style="width:300px"><col style="width:230px"><col style="width:96px"><col style="width:96px"><col style="width:96px"><col style="width:96px"><col style="width:70px"><col style="width:36px"></colgroup>';
   html+=`<thead><tr><th>Shipment</th><th>Arrival / start</th>${[1,2,3,4].map(l=>`<th class="lhw-lh" style="--c:var(--lh${l})"><span class="lhw-dot"></span>Line ${l}</th>`).join('')}<th class="lhw-tot">Total</th><th></th></tr></thead><tbody>`;
   html+=sec('On the floor','in work now',cur,'lhw-s-cur');
@@ -1572,7 +1631,7 @@ function lhClock(dt){return LH.fmtLAClock(dt).replace(' AM','a').replace(' PM','
 // A gap only counts as "idle" if more work follows it on that line. The open-ended tail
 // after the last job is shown once, as "out of work", instead of a 300-hour GAP box.
 function lhLaneData(line,now){
-  const segs=LH.scheduleLane(lhItems,line,now);
+  const segs=LH.scheduleLane(lhViewItems(now),line,now);
   const lastWork=segs.reduce((m,sg,i)=>sg.kind!=='gap'?i:m,-1);
   return segs.map((sg,i)=>{
     const o={...sg,trailing:sg.kind==='gap'&&i>lastWork,hasWork:lastWork>=0};
@@ -1679,6 +1738,7 @@ function lhBlockDetail(key){
   const now=getNow(), line=b.line;
   const rows=b.parts.map(pt=>{
     const it=lhItems.find(x=>String(x.id)===String(pt.itemId)); if(!it)return '';
+    const vIt=lhViewItem(it,now);
     const total=+(it.hours&&it.hours[line])||0;
     const thisDay=LH.workingMinutesElapsed(new Date(pt.s),new Date(pt.e),line)/60;
     let src;
@@ -1686,13 +1746,13 @@ function lhBlockDetail(key){
       const left=LH.remainingHours(it,line,now);
       src=`On the floor now. ${total.toFixed(2)}h entered ${escH(lhFmtDate(new Date(it.updatedAt)))}${it.updatedBy?' by '+escH(it.updatedBy):''}; <b>${left.toFixed(1)}h left</b> after counting down working time since then.`;
       if(pt.kind==='unconfirmed')src+=' <span class="lh-warn">Estimate used up. Update the hours or mark Done.</span>';
-    }else if(it.date){
-      const ready=LH.readyTime(it,now);
+    }else if(vIt.date){
+      const ready=LH.readyTime(vIt,now);
       const steps=it.type==='PO'?'5h receive + 2h verify/upload + 1h pick':'2h verify/upload + 1h pick';
-      src=`${it.type==='PO'?'Arrives':'Verify/upload starts'} ${escH(lhFmtDate(new Date(it.date)))}.<br>`
+      src=`${it.type==='PO'?'Arrives':'Verify/upload starts'} ${escH(lhFmtDate(new Date(vIt.date)))}.<br>`
         +`<b>Ready for production ${escH(lhFmtDate(ready))}</b> <span class="lh-dim">(${steps} by the receiving/inventory teams; this doesn't use line time)</span>.<br>`;
       if(pt.segStart>ready.getTime()+60000){
-        const ahead=[...new Set(LH.scheduleLane(lhItems,line,now)
+        const ahead=[...new Set(LH.scheduleLane(lhViewItems(now),line,now)
           .filter(g=>(g.kind==='work'||g.kind==='unconfirmed')&&String(g.itemId)!==String(it.id)&&g.start.getTime()<pt.segStart&&g.end.getTime()>ready.getTime())
           .map(g=>{const x=lhItems.find(y=>String(y.id)===String(g.itemId));return x?(x.name||x.type):'';}).filter(Boolean))];
         src+=`Starts on line ${line} ${escH(lhFmtDate(new Date(pt.segStart)))}, once the line finishes ${escH(ahead.join(', ')||'earlier work')}.<br>`;
@@ -1746,7 +1806,7 @@ function lhSegOverlay(b,line){
   }
   return {html,focusMatch,segs};
 }
-function lhChipsForDay(line,lane,d){
+function lhChipsForDay(line,lane,d,now){
   const ds=d.start.getTime(), de=d.end.getTime();
   const blocks=[], out=[];
   const dimCls=lhFocusId?' lhb-dim':'';
@@ -1758,8 +1818,11 @@ function lhChipsForDay(line,lane,d){
       const last=blocks[blocks.length-1];
       const itm=lhItems.find(x=>x.id===sg.itemId);
       const floor=!itm||itm.type==='Current';
+      // Incoming PO/Scrape bars split further on confirm status so a block never straddles
+      // confirmed and tentative work — see lib/poconfirm.ts.
+      const confKind=floor?'floor':(itm&&lhPoStatus(itm,now).status==='tentative'?'tentative':'confirmed');
       const part={itemId:sg.itemId,kind:sg.kind,s:s0,e:e0,segStart:st,segEnd:en,segHours:sg.hours};
-      if(last&&last.kind===sg.kind&&last.floor===floor&&s0-last.e<=60000){last.e=e0;last.parts.push(part);} else blocks.push({kind:sg.kind,floor,s:s0,e:e0,parts:[part]});
+      if(last&&last.kind===sg.kind&&last.floor===floor&&last.confKind===confKind&&s0-last.e<=60000){last.e=e0;last.parts.push(part);} else blocks.push({kind:sg.kind,floor,confKind,s:s0,e:e0,parts:[part]});
       continue;
     }
     if(!sg.hasWork)continue;
@@ -1792,16 +1855,18 @@ function lhChipsForDay(line,lane,d){
     const l=lhPct(new Date(b.s)), r=lhPct(new Date(b.e));
     const hrs=LH.workingMinutesElapsed(new Date(b.s),new Date(b.e),line)/60;
     const unc=b.kind==='unconfirmed';
+    const statusTag=(!unc&&!b.floor)?(b.confKind==='tentative'?'tentative':'confirmed'):'';
     const tip=unc
       ?`Line ${line} · ${hrs.toFixed(1)}h past its estimate, not marked done (${lhFmtDate(new Date(b.s))} → ${LH.fmtLAClock(new Date(b.e))}). Update the hours or mark Done in the work list.`
-      :`Line ${line} · ${b.floor?'on the floor':'incoming'} · busy ${lhFmtDate(new Date(b.s))} → ${LH.fmtLAClock(new Date(b.e))} · ${hrs.toFixed(1)}h of work`;
+      :`Line ${line} · ${b.floor?'on the floor':'incoming'}${statusTag?' · '+statusTag:''} · busy ${lhFmtDate(new Date(b.s))} → ${LH.fmtLAClock(new Date(b.e))} · ${hrs.toFixed(1)}h of work`;
     const key=`${line}-${d.year}-${d.month}-${d.day}-${b.s}`;
     lhBlockInfo[key]={line,s:b.s,e:b.e,hrs,parts:b.parts};
     const seg=lhSegOverlay(b,line);
     if(seg.focusMatch)dayMatch=true;
     const soleFocus=seg.segs.length<=1&&seg.focusMatch;
     const dimWhole=!!(lhFocusId&&!seg.focusMatch);
-    let label=r-l>=13?`${hrs.toFixed(1)}h`:'';
+    const tag=statusTag?(statusTag==='tentative'?' TENT':' ✓'):'';
+    let label=r-l>=13?`${hrs.toFixed(1)}h${tag}`:'';
     let focusLbl='';
     // A tap on a single-shipment bar focuses that one shipment, same as tapping a slice does.
     const soleItem=seg.segs.length===1?`data-lh-sole="${escH(String(seg.segs[0].itemId))}"`:'';
@@ -1812,7 +1877,8 @@ function lhChipsForDay(line,lane,d){
     }else if(seg.segs.length>1&&seg.focusMatch){
       label='';
     }
-    const cls=(unc?'lhb-unc':(b.floor?'lhb-inc':'lhb-in'))+(dimWhole?' lhb-dim':'')+(soleFocus?' lh-seg-on':'');
+    const confCls=statusTag?(statusTag==='tentative'?' lhb-potent':' lhb-poconf'):'';
+    const cls=(unc?'lhb-unc':(b.floor?'lhb-inc':'lhb-in'+confCls))+(dimWhole?' lhb-dim':'')+(soleFocus?' lh-seg-on':'');
     return lhBar(cls,l,r,`data-lh-busy="${key}" ${soleItem} title="${escH(tip)}"`,label,line,seg.html+focusLbl);
   });
   // Lay bars left to right so nothing ever overlaps (a sliver can't cover its neighbour's label).
@@ -1884,7 +1950,7 @@ function renderLineHoursCalendar(){
     const nowLine=isToday&&now>=d.start&&now<=d.end?`<i class="lh-now" style="left:${lhPct(now)}%"></i>`:'';
     let anyMatch=false;
     const tracks=[1,2,3,4].map(line=>{
-      const chips=past?{html:'',focusMatch:false}:lhChipsForDay(line,lanes[line],d);
+      const chips=past?{html:'',focusMatch:false}:lhChipsForDay(line,lanes[line],d,now);
       if(chips.focusMatch)anyMatch=true;
       return `<div class="lh-slot" data-lh-line="${line}" style="--c:var(--lh${line})"><span class="lh-ln">${line}</span>${chips.html}${lhOffBars(line,d)}</div>`;
     }).join('');
@@ -1896,15 +1962,20 @@ function renderLineHoursCalendar(){
   lhFitFocusLabels();
   setTimeout(()=>{if(lhPopLine){const p=$('#lhPop');if(p&&p.style.display!=='none')p.innerHTML=lhLinePlan(lhPopLine);}},0);
   $('#lhSummaries').innerHTML=[1,2,3,4].map(line=>{
-    const s=LH.lineSummary(lhItems,line,now), lane=lanes[line];
+    const s=LH.lineSummary(lhViewItems(now),line,now), lane=lanes[line];
     const firstGap=lane.find(sg=>sg.kind==='gap'&&sg.hasWork);
     let status;
     if(!lane.some(sg=>sg.kind!=='gap'))status='<span class="lh-warn">No work scheduled</span>';
     else if(firstGap&&firstGap.trailing)status=`Out of work <b>${escH(lhFmtDate(firstGap.start))}</b>`;
     else if(firstGap)status=`<span class="lh-warn">Idle <b>${escH(lhFmtDate(firstGap.start))}</b> · ${firstGap.hours.toFixed(1)}h</span>`;
     else status='Fully booked';
+    const split=lhConfirmSplit(line,now);
+    // Confirmed is the number to staff to; tentative only shows up once there's any of it.
+    const hoursHtml=split.tent>0.004
+      ?`<b>${split.conf.toFixed(1)}h</b> ✓ + <b>${split.tent.toFixed(1)}h</b> tent`
+      :`<b>${s.queuedHours.toFixed(1)}h</b> scheduled`;
     const unk=s.unknownHours>0?`<span class="lh-unk">+ ${s.unknownHours.toFixed(1)}h arrival unknown</span>`:'';
-    return `<div class="lh-sum" data-lh-line="${line}" title="Show everything planned on line ${line}" style="--c:var(--lh${line})"><span class="lh-sum-l">Line ${line}</span><span><b>${s.queuedHours.toFixed(1)}h</b> scheduled</span><span>${status}</span>${unk}</div>`;
+    return `<div class="lh-sum" data-lh-line="${line}" title="Show everything planned on line ${line}" style="--c:var(--lh${line})"><span class="lh-sum-l">Line ${line}</span><span>${hoursHtml}</span><span>${status}</span>${unk}</div>`;
   }).join('');
 }
 // ---- Add / edit work modal ----
@@ -2132,6 +2203,13 @@ $('#lhItemsTbl')?.addEventListener('change',e=>{
   }
 });
 $('#lhItemsTbl')?.addEventListener('click',e=>{
+  const openev=e.target.closest('[data-lh-openev]');
+  if(openev){
+    const id=+openev.dataset.lhOpenev;
+    switchTab('cal');
+    role==='admin'?openEvent(id):openEventView(id);
+    return;
+  }
   const del=e.target.closest('[data-lh-delete]');
   if(del){
     const tr=del.closest('tr.lhrow');
@@ -2253,7 +2331,7 @@ function renderAll(){
 // Bump BUILD_VERSION every deploy so we can tell at a glance whether a client is on the
 // latest JS. Visible in the header next to "Supply Chain Calendar". If you don't see this version,
 // you're on cached old JS — hard-refresh.
-const BUILD_VERSION = '2026-12-03-v24-lh-receive5';
+const BUILD_VERSION = '2026-12-08-v25-lh-po-confirm';
 let _refreshCallCount = 0;
 let _lastRefreshLog = Date.now();
 function bumpRefreshCounter(){

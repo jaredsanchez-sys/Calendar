@@ -36,8 +36,25 @@ const items = [
   { id: 'itE', name: 'EA 919', type: 'Current', date: null, l1: 0, l2: 25, l3: 0, l4: 20, priority: true, done_l1: false, done_l2: false, done_l3: false, done_l4: false, updated_by: 'Jared', updated_at: now.toISOString(), note: null, sort_order: 4 },
   // An incoming (not-yet-on-floor) shipment, to exercise the focused-incoming hatch.
   { id: 'itF', name: 'Foxtrot PO', type: 'PO', date: '2026-11-17T16:00:00.000Z', l1: 2, l2: 0, l3: 0, l4: 0, priority: false, done_l1: false, done_l2: false, done_l3: false, done_l4: false, updated_by: 'Jared', updated_at: now.toISOString(), note: null, sort_order: 5 },
+  // ----- CONFIRMED vs TENTATIVE incoming POs (see lib/poconfirm.ts) — all on line 4 -----
+  // Confirmed, with a time: matches the "EA 916" inbound event below exactly.
+  { id: 'itG', name: 'EA 916', type: 'PO', date: null, l1: 0, l2: 0, l3: 0, l4: 2, priority: false, done_l1: false, done_l2: false, done_l3: false, done_l4: false, updated_by: 'Jared', updated_at: now.toISOString(), note: null, sort_order: 6 },
+  // Confirmed, but the matched inbound event's title says "TBA" -> keeps its own (unknown) time.
+  { id: 'itH', name: 'EA 878', type: 'PO', date: '2026-11-20T15:00:00.000Z', l1: 0, l2: 0, l3: 0, l4: 2, priority: false, done_l1: false, done_l2: false, done_l3: false, done_l4: false, updated_by: 'Jared', updated_at: now.toISOString(), note: null, sort_order: 7 },
+  // Tentative: matched to an ib_tent (Inbound Tentative) event, not a scheduled inbound.
+  { id: 'itI', name: 'SF 910', type: 'PO', date: '2026-11-21T15:00:00.000Z', l1: 0, l2: 0, l3: 0, l4: 2, priority: false, done_l1: false, done_l2: false, done_l3: false, done_l4: false, updated_by: 'Jared', updated_at: now.toISOString(), note: null, sort_order: 8 },
+  // Tentative: no calendar event matches this PO number at all.
+  { id: 'itJ', name: 'EA 999', type: 'PO', date: '2026-11-22T15:00:00.000Z', l1: 0, l2: 0, l3: 0, l4: 2, priority: false, done_l1: false, done_l2: false, done_l3: false, done_l4: false, updated_by: 'Jared', updated_at: now.toISOString(), note: null, sort_order: 9 },
+  // Confirmed via the HS <-> Heartbeat brand alias (same live-data case from the request doc).
+  { id: 'itK', name: 'HS 906', type: 'PO', date: null, l1: 0, l2: 0, l3: 0, l4: 2, priority: false, done_l1: false, done_l2: false, done_l3: false, done_l4: false, updated_by: 'Jared', updated_at: now.toISOString(), note: null, sort_order: 10 },
 ];
 const people = [{ name: 'Jared', sort_order: 0 }];
+const events = [
+  { id: 701, type: 'inbound', date: '2026-11-18', ship: 'EA 916 - 11AM', po: null, l1: null, l2: null, l3: null, pallets: null, weight: null, bol: null, truck_arcs: [], shipped: false, shipped_at: null, notes: null, completed: false, linked_from: null, is_bid: false, sort_order: 0 },
+  { id: 702, type: 'inbound', date: '2026-11-19', ship: 'EA 878 TBA', po: null, l1: null, l2: null, l3: null, pallets: null, weight: null, bol: null, truck_arcs: [], shipped: false, shipped_at: null, notes: null, completed: false, linked_from: null, is_bid: false, sort_order: 1 },
+  { id: 703, type: 'ib_tent', date: '2026-11-30', ship: 'SF 910', po: null, l1: null, l2: null, l3: null, pallets: null, weight: null, bol: null, truck_arcs: [], shipped: false, shipped_at: null, notes: null, completed: false, linked_from: null, is_bid: false, sort_order: 2 },
+  { id: 704, type: 'inbound', date: '2026-11-18', ship: 'Heartbeat 906 -10 AM', po: null, l1: null, l2: null, l3: null, pallets: null, weight: null, bol: null, truck_arcs: [], shipped: false, shipped_at: null, notes: null, completed: false, linked_from: null, is_bid: false, sort_order: 3 },
+];
 
 function json(route, body, status = 200) {
   return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
@@ -52,7 +69,7 @@ async function stubSupabase(page) {
     if (url.includes('/rest/v1/line_hours_people')) return json(route, people);
     if (url.includes('/rest/v1/line_hours_blackouts')) return json(route, []);
     if (url.includes('/rest/v1/app_state')) return json(route, {});
-    if (url.includes('/rest/v1/events')) return json(route, []);
+    if (url.includes('/rest/v1/events')) return json(route, events);
     if (url.includes('/rest/v1/manual_inbound')) return json(route, []);
     if (url.includes('/rest/v1/posted_rows')) return json(route, []);
     if (url.includes('/rest/v1/arc_pallets')) return json(route, []);
@@ -104,6 +121,24 @@ function sameBox(a, b) {
   return !!a && !!b && a.left === b.left && a.top === b.top && a.w === b.w && a.h === b.h;
 }
 
+// The Line Hours calendar fully re-renders every real second (tickClock's setInterval — unrelated
+// to the frozen `Date` used for scheduling math, so it keeps firing on wall-clock time). With more
+// fixture rows that render takes just long enough that a scroll/stability check can land mid-swap
+// and see a detached node. Retrying a beat later is the simplest fix; it's a real-browser-only
+// artifact of this script's fixed 1s poll, not something jsdom (fake timers) ever hits.
+async function withRerenderRetry(fn, attempts = 4) {
+  let lastErr;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      return await fn();
+    } catch (e) {
+      lastErr = e;
+      await new Promise((r) => setTimeout(r, 300));
+    }
+  }
+  throw lastErr;
+}
+
 async function checkLabelsFit(page, tag) {
   const bad = await page.$$eval('#lhCalendar .lh-seg-lbl', (spans) =>
     spans.filter((s) => s.textContent && s.scrollWidth > s.clientWidth).map((s) => s.textContent),
@@ -142,7 +177,7 @@ async function run() {
 
     // Part 1: multi-shipment bar slice -> docked panel + focus, no scroll jump.
     const multiSeg = page.locator('#lhCalendar [data-lh-seg="itA"]').first();
-    await multiSeg.scrollIntoViewIfNeeded();
+    await withRerenderRetry(() => multiSeg.scrollIntoViewIfNeeded());
     const unfocusedBox = await relBox(page, '[data-lh-seg="itA"]');
     await multiSeg.click();
     await page.waitForTimeout(150);
@@ -181,7 +216,7 @@ async function run() {
     // Single-shipment bar (itD, a narrow <0.3h sliver that stays alone in its bar) focuses the whole bar.
     // First capture its bbox in the fully-unfocused page (panel closed) for the "before" screenshot...
     const soleBar = page.locator('#lhCalendar [data-lh-sole="itD"]').first();
-    await soleBar.scrollIntoViewIfNeeded();
+    await withRerenderRetry(() => soleBar.scrollIntoViewIfNeeded());
     await shot(page, 'focus-style-desktop-unfocused.png');
     await soleBar.click(); // opens the panel for line 3 AND focuses itD in one click
     await page.waitForTimeout(150);
@@ -215,7 +250,7 @@ async function run() {
     // (not a sliver) bar, so left/top/width/height should all stay strictly identical.
     const poBar = page.locator('#lhCalendar [data-lh-sole="itF"]').first();
     if (await poBar.count()) {
-      await poBar.scrollIntoViewIfNeeded();
+      await withRerenderRetry(() => poBar.scrollIntoViewIfNeeded());
       const beforeClass = await poBar.getAttribute('class');
       const poUnfocusedBox = await relBox(page, '[data-lh-sole="itF"]');
       await poBar.click();
@@ -237,6 +272,45 @@ async function run() {
     await page.waitForTimeout(100);
     console.log(`desktop: switching line while open -> panel now shows "${(await page.locator('#lhPop').innerText()).split('\n')[0]}"`);
     await page.keyboard.press('Escape');
+
+    // ----- CONFIRMED vs TENTATIVE incoming POs (see lib/poconfirm.ts) -----
+    // Placed last in the desktop section (after everything above, unmodified in order/timing)
+    // so these additional fixtures/steps can't shift the pre-existing sequence into the real
+    // 1s tickClock recalendar-render boundary tested above.
+    const pillRow = (id) => page.locator(`#lhItemsTbl tr.lhrow[data-id="${id}"] .lh-pill-row`);
+    await withRerenderRetry(() => pillRow('itG').scrollIntoViewIfNeeded());
+    console.log(`desktop: itG (EA 916, confirmed+time) pill = "${(await pillRow('itG').innerText()).trim()}"`);
+    console.log(`desktop: itH (EA 878, confirmed TBA) pill = "${(await pillRow('itH').innerText()).trim()}"`);
+    console.log(`desktop: itI (SF 910, matched to an ib_tent event -> tentative) pill = "${(await pillRow('itI').innerText()).trim()}"`);
+    console.log(`desktop: itJ (EA 999, no calendar event at all -> tentative) pill = "${(await pillRow('itJ').innerText()).trim()}"`);
+    console.log(`desktop: itK (HS 906, brand-alias match -> Heartbeat 906 inbound) pill = "${(await pillRow('itK').innerText()).trim()}"`);
+    await shot(page, 'po-status-worklist.png');
+
+    // Clicking a confirmed pill's "calendar event" link switches to the Calendar tab and opens
+    // the matched event, read-only (Cancel closes it with no write).
+    await pillRow('itG').locator('[data-lh-openev]').click();
+    await page.waitForTimeout(150);
+    console.log(`desktop: clicking itG's "calendar event" link -> on Calendar tab=${(await page.locator('#panel-cal').getAttribute('class') || '').includes('on')}, event overlay open=${(await page.locator('#evOverlay').getAttribute('class') || '').includes('on')}, ship field="${await page.locator('#evShip').inputValue()}"`);
+    await shot(page, 'po-status-calendar-link.png');
+    await page.locator('#evCancel').click();
+    await page.click('[data-tab="linehours"]');
+    await page.waitForTimeout(100);
+
+    // Calendar bars: confirmed incoming (solid + ✓) vs tentative incoming (dashed outline + TENT).
+    const confBar = page.locator('#lhCalendar [data-lh-line="4"] .lhb-poconf').first();
+    const tentBar = page.locator('#lhCalendar [data-lh-line="4"] .lhb-potent').first();
+    console.log(`desktop: confirmed incoming bar (.lhb-poconf) present on line 4 = ${await confBar.count() > 0}`);
+    console.log(`desktop: tentative incoming bar (.lhb-potent) present on line 4 = ${await tentBar.count() > 0}`);
+    if (await confBar.count()) {
+      await withRerenderRetry(() => confBar.scrollIntoViewIfNeeded());
+      console.log(`desktop: confirmed bar title = "${await confBar.getAttribute('title')}"`);
+    }
+    if (await tentBar.count()) console.log(`desktop: tentative bar title = "${await tentBar.getAttribute('title')}"`);
+    await shot(page, 'po-status-calendar-bars.png');
+
+    // Line summary split: once a line has both confirmed and tentative incoming hours, it shows
+    // "X.Xh ✓ + Y.Yh tent" instead of a single "scheduled" total.
+    console.log(`desktop: line-4 summary text = "${(await page.locator('.lh-sum[data-lh-line="4"]').innerText()).replace(/\s+/g, ' ')}"`);
 
     try { await ctx.close(); } catch (e) { console.log('ctx.close() warning:', e.message); }
   }
@@ -260,7 +334,7 @@ async function run() {
     await shot(page, 'before-phone-calendar.png');
 
     const multiSeg = page.locator('#lhCalendar [data-lh-seg="itA"]').first();
-    await multiSeg.scrollIntoViewIfNeeded();
+    await withRerenderRetry(() => multiSeg.scrollIntoViewIfNeeded());
     await multiSeg.tap();
     await page.waitForTimeout(150);
     console.log(`phone: tap multi-shipment slice -> panel visible=${await page.locator('#lhPop').isVisible()}`);
@@ -277,7 +351,7 @@ async function run() {
     await page.keyboard.press('Escape');
 
     const soleBar = page.locator('#lhCalendar [data-lh-sole="itD"]').first();
-    await soleBar.scrollIntoViewIfNeeded();
+    await withRerenderRetry(() => soleBar.scrollIntoViewIfNeeded());
     await soleBar.tap();
     await page.waitForTimeout(150);
     console.log(`phone: tap single-shipment bar -> focus chip visible=${await page.locator('#lhFocusBar').isVisible()}`);

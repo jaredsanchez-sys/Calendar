@@ -120,6 +120,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  baseDbState.events = [];
 });
 
 describe('Line Hours tab — migration not run yet', () => {
@@ -612,5 +613,158 @@ describe('Line Hours tab — shipment focus & calendar mapping', () => {
     // Days off opens the days-off overlay via the toolbar button, unaffected by the panel rewrite.
     click($('#lhDaysOff')!);
     expect($('#lhOffOverlay')!.classList.contains('on')).toBe(true);
+  });
+});
+
+describe('Line Hours tab — CONFIRMED vs TENTATIVE incoming POs (see lib/poconfirm.ts)', () => {
+  function mkPoItem(over: Record<string, unknown> & { id: string; name: string }) {
+    return {
+      type: 'PO',
+      date: null,
+      hours: { 1: 1 },
+      priority: false,
+      done: {},
+      updatedAt: '2026-11-15T12:00:00.000Z',
+      updatedBy: 'Jared',
+      note: '',
+      ...over,
+    };
+  }
+
+  it('shows a Confirmed pill with the calendar\'s date/time, and the link opens that calendar event', async () => {
+    baseDbState.events = [{ id: 601, type: 'inbound', date: '2026-11-20', ship: 'EA 916 - 11AM' }];
+    lineHoursResult = () =>
+      Promise.resolve({
+        items: [mkPoItem({ id: 'poA', name: 'EA 916', date: null, hours: { 1: 4 } })],
+        people: ['Jared'],
+      });
+    await boot();
+    switchToLineHours();
+    const pill = $('tr.lhrow[data-id="poA"] .lh-pill-row')!;
+    expect(pill).not.toBeNull();
+    expect(pill.querySelector('.lh-pill-conf')!.textContent).toBe('Confirmed');
+    expect(pill.textContent).toContain('11/20');
+    expect(pill.textContent).toContain('11:00a');
+    expect(pill.querySelector('.lh-pill-mismatch')).toBeNull();
+    const link = pill.querySelector('[data-lh-openev]') as HTMLButtonElement;
+    expect(link).not.toBeNull();
+    click(link);
+    expect($('#panel-cal')!.classList.contains('on')).toBe(true);
+    expect($('#evOverlay')!.classList.contains('on')).toBe(true);
+    expect(($('#evShip') as HTMLInputElement).value).toBe('EA 916 - 11AM');
+  });
+
+  it('shows Confirmed · time TBA, plus a "calendar says" mismatch note when the item\'s own date disagrees', async () => {
+    baseDbState.events = [{ id: 602, type: 'inbound', date: '2026-12-04', ship: 'Heartbeat 906' }];
+    lineHoursResult = () =>
+      Promise.resolve({
+        items: [
+          mkPoItem({ id: 'poB', name: 'HS 906', date: '2026-11-20T15:00:00.000Z', hours: { 2: 3 } }),
+        ],
+        people: ['Jared'],
+      });
+    await boot();
+    switchToLineHours();
+    const pill = $('tr.lhrow[data-id="poB"] .lh-pill-row')!;
+    expect(pill.querySelector('.lh-pill-conf')!.textContent).toBe('Confirmed');
+    expect(pill.textContent).toContain('time TBA');
+    expect(pill.querySelector('.lh-pill-mismatch')!.textContent).toContain('12/04');
+  });
+
+  it('shows Tentative with "no calendar event" when nothing on the calendar matches', async () => {
+    lineHoursResult = () =>
+      Promise.resolve({
+        items: [
+          mkPoItem({ id: 'poC', name: 'EA 999', date: '2026-11-21T15:00:00.000Z', hours: { 3: 2 } }),
+        ],
+        people: ['Jared'],
+      });
+    await boot();
+    switchToLineHours();
+    const pill = $('tr.lhrow[data-id="poC"] .lh-pill-row')!;
+    expect(pill.querySelector('.lh-pill-tent')!.textContent).toBe('Tentative');
+    expect(pill.querySelector('.lh-pill-noev')!.textContent).toBe('no calendar event');
+    expect(pill.querySelector('[data-lh-openev]')).toBeNull();
+  });
+
+  it('a confirmed incoming bar gets the lhb-poconf modifier and "confirmed" in its tooltip', async () => {
+    baseDbState.events = [{ id: 603, type: 'inbound', date: '2026-11-17', ship: 'EA 916 - 7AM' }];
+    lineHoursResult = () =>
+      Promise.resolve({
+        items: [
+          mkPoItem({ id: 'itP', name: 'EA 916', date: '2026-11-17T15:00:00.000Z', hours: { 3: 2 } }),
+        ],
+        people: ['Jared'],
+      });
+    await boot();
+    switchToLineHours();
+    const bar = $('[data-lh-line="3"] [data-lh-busy]')!;
+    expect(bar.classList.contains('lhb-in')).toBe(true);
+    expect(bar.classList.contains('lhb-poconf')).toBe(true);
+    expect(bar.classList.contains('lhb-potent')).toBe(false);
+    expect(bar.getAttribute('title')).toContain('confirmed');
+  });
+
+  it('a tentative incoming bar (no calendar match) gets the lhb-potent modifier and "tentative" in its tooltip', async () => {
+    lineHoursResult = () =>
+      Promise.resolve({
+        items: [
+          mkPoItem({ id: 'itQ', name: 'EA 999', date: '2026-11-17T15:00:00.000Z', hours: { 3: 2 } }),
+        ],
+        people: ['Jared'],
+      });
+    await boot();
+    switchToLineHours();
+    const bar = $('[data-lh-line="3"] [data-lh-busy]')!;
+    expect(bar.classList.contains('lhb-in')).toBe(true);
+    expect(bar.classList.contains('lhb-potent')).toBe(true);
+    expect(bar.classList.contains('lhb-poconf')).toBe(false);
+    expect(bar.getAttribute('title')).toContain('tentative');
+  });
+
+  it('line summary shows a confirmed/tentative split once both exist on a line', async () => {
+    baseDbState.events = [{ id: 604, type: 'inbound', date: '2026-11-20', ship: 'EA 916 - 11AM' }];
+    lineHoursResult = () =>
+      Promise.resolve({
+        items: [
+          mkPoItem({ id: 'poConf', name: 'EA 916', date: null, hours: { 1: 4 } }),
+          mkPoItem({ id: 'poTent', name: 'EA 999', date: '2026-11-22T15:00:00.000Z', hours: { 1: 2 } }),
+        ],
+        people: ['Jared'],
+      });
+    await boot();
+    switchToLineHours();
+    const card = $('.lh-sum[data-lh-line="1"]')!;
+    expect(card.textContent).toContain('4.0h');
+    expect(card.textContent).toContain('✓');
+    expect(card.textContent).toContain('2.0h');
+    expect(card.textContent).toContain('tent');
+    expect(card.textContent).not.toMatch(/\d+\.\dh scheduled/);
+  });
+
+  it('line summary falls back to the plain "scheduled" total when nothing is tentative', async () => {
+    lineHoursResult = () =>
+      Promise.resolve({
+        items: [
+          {
+            id: 'cur1',
+            name: 'Floor Shipment',
+            type: 'Current',
+            date: null,
+            hours: { 1: 4 },
+            priority: false,
+            done: {},
+            updatedAt: '2026-11-15T12:00:00.000Z',
+            updatedBy: 'Jared',
+            note: '',
+          },
+        ],
+        people: ['Jared'],
+      });
+    await boot();
+    switchToLineHours();
+    const card = $('.lh-sum[data-lh-line="1"]')!;
+    expect(card.textContent).toContain('scheduled');
+    expect(card.textContent).not.toContain('tent');
   });
 });
