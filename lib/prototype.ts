@@ -1625,30 +1625,28 @@ function lhLinePlan(line){
     const hrs=it.type==='Current'?LH.remainingHours(it,line,now):(+(it.hours&&it.hours[line])||0);
     const tag=it.type==='Current'?'on floor':(it.type==='PO'?'PO':'Scrape');
     const on=lhFocusId===r.id?' lh-pop-row-on':'';
-    return `<tr data-lh-focus="${escH(r.id)}" class="${on}" title="Focus this shipment on the calendar"><td><b>${escH(it.name||it.type)}</b>${it.priority?' ★':''} <span class="lh-dim">${tag}</span>${r.unc?' <span class="lh-warn" title="Estimate used up, not marked done">⚠</span>':''}<button class="icon lh-pop-editbtn" data-lh-edit="${escH(r.id)}" title="Edit this shipment">✎</button></td><td class="lh-num">${hrs.toFixed(1)}h</td><td class="lh-num">${lhShortDate(r.start)}</td><td class="lh-num">${lhShortDate(r.end)}</td></tr>`;
+    return `<tr data-lh-focus="${escH(r.id)}" class="${on}" title="Focus this shipment on the calendar"><td><b>${escH(it.name||it.type)}</b>${it.priority?' ★':''} <span class="lh-dim">${tag}</span>${r.unc?' <span class="lh-warn" title="Estimate used up, not marked done">⚠</span>':''}<button class="lh-pop-showbtn" data-lh-show="${escH(r.id)}" title="Scroll to this shipment in the work list">Show in list</button><button class="icon lh-pop-editbtn" data-lh-edit="${escH(r.id)}" title="Edit this shipment">✎</button></td><td class="lh-num">${hrs.toFixed(1)}h</td><td class="lh-num">${lhShortDate(r.start)}</td><td class="lh-num">${lhShortDate(r.end)}</td></tr>`;
   }).join('');
   const tail=lane.find(sg=>sg.kind==='gap'&&sg.trailing&&sg.hasWork);
   const unk=lhItems.filter(it=>it.type!=='Current'&&!it.date&&!(it.done&&it.done[line])&&+(it.hours&&it.hours[line])>0);
   const total=rows.reduce((a,r)=>{const it=lhItems.find(x=>String(x.id)===r.id);return a+(it?(it.type==='Current'?LH.remainingHours(it,line,now):(+(it.hours&&it.hours[line])||0)):0);},0);
-  return `<div class="lh-pop-h" style="--c:var(--lh${line})"><span class="lh-pop-dot"></span><b>Line ${line}</b><span class="lh-dim">${total.toFixed(1)}h planned</span><button class="icon" data-lh-popclose title="Close">✕</button></div>
+  return `<div class="lh-pop-h" style="--c:var(--lh${line})"><span class="lh-pop-dot"></span><b>Line ${line}</b><span class="lh-dim">· ${total.toFixed(1)}h planned</span><button class="icon" data-lh-popclose title="Close">✕</button></div>
   ${rows.length?`<table class="lh-pop-t"><thead><tr><th>Shipment</th><th>Hours</th><th>Start</th><th>Done</th></tr></thead><tbody>${body}</tbody></table>`:'<div class="lh-dim" style="padding:6px 0">Nothing planned.</div>'}
   ${tail?`<div class="lh-pop-f lh-warn">Out of work ${escH(lhShortDate(tail.start))}</div>`:''}
   ${lhPopOffs(line,now)}
   ${unk.length?`<div class="lh-pop-f lh-dim">Arrival unknown (not scheduled): ${unk.map(it=>escH(it.name)+' '+(+it.hours[line]).toFixed(1)+'h').join(', ')}</div>`:''}
-  <div class="lh-pop-f lh-dim">Tap a shipment to focus it on the calendar; ✎ to edit.</div>`;
+  <div class="lh-pop-f lh-dim">Tap a shipment to focus it on the calendar; Show in list to jump to it below; ✎ to edit.</div>`;
 }
 function lhPopOffs(line,now){
   const today=LH.ymd(LH.laParts(now));
   const offs=lhBlackouts.filter(b=>(b.endDate||b.startDate)>=today&&(!b.lines.length||b.lines.includes(line))).sort((a,b)=>a.startDate.localeCompare(b.startDate)).slice(0,5);
   return offs.length?`<div class="lh-pop-f lh-dim">Days off: ${offs.map(b=>escH(`${b.label||'Off'} ${lhOffDates(b)}${b.allDay?'':' '+lhMinClock(b.startMin)+'–'+lhMinClock(b.endMin)}`)).join('; ')}</div>`:'';
 }
-function lhOpenPop(line,x,y){
+// The Line plan is a panel docked in the page flow (above the calendar, below the line summary
+// cards) rather than a floating popup, so it never covers the day the owner is looking at.
+function lhOpenPop(line){
   const p=$('#lhPop'); if(!p)return;
   lhPopLine=line; p.innerHTML=lhLinePlan(line); p.style.display='block';
-  const w=p.offsetWidth,h=p.offsetHeight,vw=innerWidth,vh=innerHeight;
-  let left=x+14; if(left+w>vw-8)left=x-w-14; left=Math.max(8,Math.min(left,vw-w-8));
-  let top=y-20; top=Math.max(8,Math.min(top,vh-h-8));
-  p.style.left=left+'px'; p.style.top=top+'px';
 }
 function lhClosePop(){const p=$('#lhPop');if(p){p.style.display='none';}lhPopLine=0;}
 // Focus mode: id of a shipment (keyed by lhItems[].id, as a string) highlighted across every
@@ -1658,21 +1656,12 @@ function lhClosePop(){const p=$('#lhPop');if(p){p.style.display='none';}lhPopLin
 function lhToggleFocus(id){
   id=String(id);
   lhFocusId=lhFocusId===id?null:id;
-  if(lhFocusId)lhClosePop();  // the popup sits over the calendar — get it out of the way of the focused days
-  renderLineHoursCalendar(); // also refreshes the open Line popup's rows, see its own setTimeout
+  renderLineHoursCalendar(); // also refreshes the open Line panel's rows, see its own setTimeout
 }
 function lhClearFocus(){
   if(!lhFocusId)return;
   lhFocusId=null;
   renderLineHoursCalendar();
-}
-// Tapping a shipment's own slice of a calendar bar both focuses it and jumps to its row in the
-// work list — the direct "which shipment is this?" answer the calendar bars can't show on their own.
-function lhFocusFromCalendar(id){
-  id=String(id);
-  const turningOn=lhFocusId!==id;
-  lhToggleFocus(id);
-  if(turningOn)lhJumpToWorkListRow(id);
 }
 function lhJumpToWorkListRow(id){
   const details=document.querySelector('.lh-list');
@@ -1732,7 +1721,7 @@ function lhSegMerge(b){
 // no label, no color) and — when a shipment is focused — a highlighted, labeled slice with
 // everything else in the block dimmed. Returns the overlay html plus whether the focused
 // shipment (if any) actually lives in this block, so the caller can dim/label the whole bar.
-function lhSegOverlay(b,line,bw){  // bw = block width as % of the day, for label fitting
+function lhSegOverlay(b,line){
   const segs=lhSegMerge(b);
   let focusMatch=false, html='';
   if(segs.length>1){
@@ -1747,9 +1736,10 @@ function lhSegOverlay(b,line,bw){  // bw = block width as % of the day, for labe
       const dim=!!(lhFocusId&&!isOn);
       const tip=`${name||'Shipment'}${it?' · '+it.type:''} · ${hrs.toFixed(1)}h · ${lhFmtDate(new Date(sp.s))} → ${LH.fmtLAClock(new Date(sp.e))}`;
       const divCls=i<segs.length-1?' lh-seg-div':'';
-      // Narrow slices can't fit "name · hours": fall back to hours only, then nothing (name stays in the tooltip).
-      const dayW=w*bw/100, segLbl=dayW>=30?`${escH(name)} · ${hrs.toFixed(1)}h`:(dayW>=13?`${hrs.toFixed(1)}h`:'');
-      return `<i class="lh-seg${isOn?' lh-seg-on':''}${dim?' lh-seg-dim':''}${divCls}" style="left:${l}%;width:${w}%" data-lh-seg="${escH(String(sp.itemId))}" title="${escH(tip)}">${isOn&&segLbl?`<span class="lh-seg-lbl">${segLbl}</span>`:''}</i>`;
+      // Focused slices show hours only, never the name (the name lives in the tooltip and the
+      // "Focused" chip) — and never by a percent cutoff: lhFitFocusLabels measures real pixels.
+      const lblTxt=`${hrs.toFixed(1)}h`;
+      return `<i class="lh-seg${isOn?' lh-seg-on':''}${dim?' lh-seg-dim':''}${divCls}" style="left:${l}%;width:${w}%" data-lh-seg="${escH(String(sp.itemId))}" title="${escH(tip)}">${isOn?`<span class="lh-seg-lbl" data-lh-lbl="${escH(lblTxt)}">${escH(lblTxt)}</span>`:''}</i>`;
     }).join('');
   }else if(segs.length===1){
     focusMatch=!!(lhFocusId&&String(segs[0].itemId)===lhFocusId);
@@ -1797,6 +1787,7 @@ function lhChipsForDay(line,lane,d){
     }
     blocks.length=0; blocks.push(...nb);
   }
+  let dayMatch=false;
   const bars=blocks.map(b=>{
     const l=lhPct(new Date(b.s)), r=lhPct(new Date(b.e));
     const hrs=LH.workingMinutesElapsed(new Date(b.s),new Date(b.e),line)/60;
@@ -1806,23 +1797,28 @@ function lhChipsForDay(line,lane,d){
       :`Line ${line} · ${b.floor?'on the floor':'incoming'} · busy ${lhFmtDate(new Date(b.s))} → ${LH.fmtLAClock(new Date(b.e))} · ${hrs.toFixed(1)}h of work`;
     const key=`${line}-${d.year}-${d.month}-${d.day}-${b.s}`;
     lhBlockInfo[key]={line,s:b.s,e:b.e,hrs,parts:b.parts};
-    const seg=lhSegOverlay(b,line,r-l);
+    const seg=lhSegOverlay(b,line);
+    if(seg.focusMatch)dayMatch=true;
     const soleFocus=seg.segs.length<=1&&seg.focusMatch;
     const dimWhole=!!(lhFocusId&&!seg.focusMatch);
     let label=r-l>=13?`${hrs.toFixed(1)}h`:'';
+    let focusLbl='';
+    // A tap on a single-shipment bar focuses that one shipment, same as tapping a slice does.
+    const soleItem=seg.segs.length===1?`data-lh-sole="${escH(String(seg.segs[0].itemId))}"`:'';
     if(soleFocus){
-      const it=lhItems.find(x=>String(x.id)===String(seg.segs[0].itemId));
-      label=r-l>=30?`${escH(it?(it.name||it.type):'')} · ${hrs.toFixed(1)}h`:(r-l>=13?`${hrs.toFixed(1)}h`:'');
+      label='';
+      const lblTxt=`${hrs.toFixed(1)}h`;
+      focusLbl=`<span class="lh-seg-lbl" data-lh-lbl="${escH(lblTxt)}">${escH(lblTxt)}</span>`;
     }else if(seg.segs.length>1&&seg.focusMatch){
       label='';
     }
     const cls=(unc?'lhb-unc':(b.floor?'lhb-inc':'lhb-in'))+(dimWhole?' lhb-dim':'')+(soleFocus?' lh-seg-on':'');
-    return lhBar(cls,l,r,`data-lh-busy="${key}" title="${escH(tip)}"`,label,line,seg.html);
+    return lhBar(cls,l,r,`data-lh-busy="${key}" ${soleItem} title="${escH(tip)}"`,label,line,seg.html+focusLbl);
   });
   // Lay bars left to right so nothing ever overlaps (a sliver can't cover its neighbour's label).
   const all=bars.concat(out).map(h=>{const m=h.match(/left:([\d.]+)%;width:([\d.]+)%/);return {h,l:+m[1],w:+m[2]};}).sort((a,b)=>a.l-b.l);
   let edge=0;
-  return all.map(x=>{
+  const html=all.map(x=>{
     let l=Math.max(x.l,edge), w=x.w-(l-x.l);
     if(w<0.6){if(l+0.6>100)return '';w=0.6;}
     edge=l+w;
@@ -1830,7 +1826,18 @@ function lhChipsForDay(line,lane,d){
     const minW=lbl==='out of work'?30:lbl.length*1.6+4;
     return x.h.replace(/left:[\d.]+%;width:[\d.]+%/,(w<3?'padding:0;border-width:0;':'')+'left:'+l+'%;width:'+w+'%').replace('<span>'+lbl+'</span>','<span>'+(w>=minW?lbl:'')+'</span>');
   }).join('');
+  return {html,focusMatch:dayMatch};
 }
+// Focused labels are never cut by a percent-width guess: render the full "X.Xh" text, then
+// measure for real and drop it if the slice is too narrow to hold it. Re-run on resize since
+// the slices are percent-wide and a window resize changes their real pixel width.
+function lhFitFocusLabels(){
+  for(const span of document.querySelectorAll('#lhCalendar .lh-seg-lbl')){
+    span.textContent=span.dataset.lhLbl||'';
+    if(span.scrollWidth>span.clientWidth)span.textContent='';
+  }
+}
+addEventListener('resize',()=>{if(lhFocusId)lhFitFocusLabels();},{passive:true});
 function lhMinClock(m){const h=Math.floor(m/60),mm=m%60,ap=h>=12?'PM':'AM',h12=h%12||12;return h12+(mm?':'+String(mm).padStart(2,'0'):'')+' '+ap;}
 function lhHHMMToMin(v){const m=/^(\d{1,2}):(\d{2})/.exec(v||'');return m?Number(m[1])*60+Number(m[2]):null;}
 function lhFmtYmd(s){const [y,m,d]=s.split('-').map(Number);const wd=new Date(Date.UTC(y,m-1,d)).getUTCDay();return `${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][wd]} ${m}/${d}`;}
@@ -1875,11 +1882,18 @@ function renderLineHoursCalendar(){
     const isToday=d.year===np.year&&d.month===np.month&&d.day===np.day;
     const past=d.end.getTime()<now.getTime();
     const nowLine=isToday&&now>=d.start&&now<=d.end?`<i class="lh-now" style="left:${lhPct(now)}%"></i>`:'';
-    const tracks=[1,2,3,4].map(line=>`<div class="lh-slot" data-lh-line="${line}" style="--c:var(--lh${line})"><span class="lh-ln">${line}</span>${past?'':lhChipsForDay(line,lanes[line],d)}${lhOffBars(line,d)}</div>`).join('');
+    let anyMatch=false;
+    const tracks=[1,2,3,4].map(line=>{
+      const chips=past?{html:'',focusMatch:false}:lhChipsForDay(line,lanes[line],d);
+      if(chips.focusMatch)anyMatch=true;
+      return `<div class="lh-slot" data-lh-line="${line}" style="--c:var(--lh${line})"><span class="lh-ln">${line}</span>${chips.html}${lhOffBars(line,d)}</div>`;
+    }).join('');
     const closed=LH.getBlackouts().filter(b=>(!b.lines.length||b.production===false)&&b.startDate<=LH.ymd(d)&&LH.ymd(d)<=(b.endDate||b.startDate));
     const offTag=closed.length?` <span class="lh-offtag" title="${escH(lhOffWhen(closed[0]))}">${escH(closed[0].label||'Closed')}</span>`:'';
-    return `<div class="cell lh-cell-day${d.dim?' dim':''}${isToday?' today':''}${past?' lh-past':''}" data-lh-day="${d.year}-${d.month}-${d.day}"><div class="dnum">${d.month}/${d.day}${isToday?' <span class="lh-today">today</span>':''}${offTag}</div><div class="lh-tracks">${lhDayBackdrop(d)}${tracks}${nowLine}</div></div>`;
+    const dayDim=lhFocusId&&!anyMatch?' lh-day-dim':'';
+    return `<div class="cell lh-cell-day${d.dim?' dim':''}${isToday?' today':''}${past?' lh-past':''}" data-lh-day="${d.year}-${d.month}-${d.day}"><div class="dnum">${d.month}/${d.day}${isToday?' <span class="lh-today">today</span>':''}${offTag}</div><div class="lh-tracks${dayDim}">${lhDayBackdrop(d)}${tracks}${nowLine}</div></div>`;
   }).join('');
+  lhFitFocusLabels();
   setTimeout(()=>{if(lhPopLine){const p=$('#lhPop');if(p&&p.style.display!=='none')p.innerHTML=lhLinePlan(lhPopLine);}},0);
   $('#lhSummaries').innerHTML=[1,2,3,4].map(line=>{
     const s=LH.lineSummary(lhItems,line,now), lane=lanes[line];
@@ -2032,15 +2046,20 @@ $('#lhPrevWeek')?.addEventListener('click',()=>lhShiftMonth(-1));
 $('#lhNextWeek')?.addEventListener('click',()=>lhShiftMonth(1));
 $('#lhThisWeek')?.addEventListener('click',()=>{lhMonthRef=null;renderLineHoursCalendar();});
 $('#lhAddWorkBtn')?.addEventListener('click',()=>lhOpenModal(null,null));
-// Tap a busy bar (or a line's summary card) to pop up everything planned on that line; click idle / out of work or an empty day to add work there. Shipments are edited in the work list.
-// A shipment's own slice of a divided bar takes priority over the bar itself: tapping it
-// focuses that shipment everywhere on the calendar and jumps to it in the work list.
+// Tap any part of a line's bar (or a line's summary card) to open that line's plan, docked above
+// the calendar so it never covers a day. A shipment's own slice of a divided bar — or the whole
+// bar, if it's a single shipment — also focuses that shipment; tapping it again unfocuses it.
 $('#lhCalendar')?.addEventListener('click',e=>{
   if(e.target.closest('[data-lh-off]')){e.stopPropagation();lhOpenOff();return;}
   const seg=e.target.closest('[data-lh-seg]');
-  if(seg){e.stopPropagation();lhFocusFromCalendar(seg.dataset.lhSeg);return;}
   const busy=e.target.closest('[data-lh-busy]');
-  if(busy){e.stopPropagation();lhOpenPop(Number(busy.closest('[data-lh-line]').dataset.lhLine),e.clientX,e.clientY);return;}
+  if(seg||busy){
+    e.stopPropagation();
+    lhOpenPop(Number((seg||busy).closest('[data-lh-line]').dataset.lhLine));
+    const itemId=seg?seg.dataset.lhSeg:busy.dataset.lhSole;
+    if(itemId)lhToggleFocus(itemId);
+    return;
+  }
   const fill=e.target.closest('[data-lh-fill]');
   if(fill){lhOpenModal(null,new Date(fill.dataset.lhFill));return;}
   const cell=e.target.closest('[data-lh-day]');
@@ -2052,7 +2071,9 @@ $('#lhCalendar')?.addEventListener('click',e=>{
 });
 $('#lhPop')?.addEventListener('click',e=>{
   e.stopPropagation();
-  if(e.target.closest('[data-lh-popclose]')){lhClosePop();return;}
+  if(e.target.closest('[data-lh-popclose]')){lhClosePop();lhClearFocus();return;}
+  const show=e.target.closest('[data-lh-show]');
+  if(show){lhJumpToWorkListRow(show.dataset.lhShow);return;}
   const ed=e.target.closest('[data-lh-edit]');
   if(ed){const it=lhItems.find(x=>String(x.id)===ed.dataset.lhEdit);if(it){lhClosePop();lhOpenModal(it,null);}return;}
   const fr=e.target.closest('[data-lh-focus]');
@@ -2060,12 +2081,10 @@ $('#lhPop')?.addEventListener('click',e=>{
 });
 $('#lhSummaries')?.addEventListener('click',e=>{
   const c=e.target.closest('[data-lh-line]'); if(!c)return;
-  e.stopPropagation(); lhOpenPop(Number(c.dataset.lhLine),e.clientX,e.clientY);
+  e.stopPropagation(); lhOpenPop(Number(c.dataset.lhLine));
 });
 $('#lhFocusBar')?.addEventListener('click',e=>{if(e.target.closest('[data-lh-unfocus]'))lhClearFocus();});
-document.addEventListener('click',e=>{if(lhPopLine&&!e.target.closest('#lhPop'))lhClosePop();});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){lhClosePop();lhClearFocus();}});
-addEventListener('scroll',()=>{if(lhPopLine)lhClosePop();},{passive:true});
 $('#lhfType')?.addEventListener('change',lhSyncModalType);
 $('#lhfUnknown')?.addEventListener('change',lhSyncModalType);
 $('#lhfDate')?.addEventListener('input',lhSyncModalType);

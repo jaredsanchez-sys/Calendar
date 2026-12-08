@@ -1,18 +1,22 @@
-# TASK — Line Hours: shipment focus + calendar↔shipment mapping (view-only)
+# TASK — PR #19 phone fixes for the docked Line plan panel (round 2)
 
-Repo state: main f1599da (PRs up to #17). Read lib/prototype.ts Line Hours section (month calendar ~L1550+, line popup `lh-pop`, segment merge ~L1615) and lib/linehours.ts before coding.
+Branch `fix/lh-line-click` (PR #19, head cfd9d94). Desktop passed review on real data, so do NOT change desktop behavior or look (≥ 700px wide must render identically; prove it with before/after screenshots at 1440x900).
 
-## Problem (from Jared)
-On the Line Hours month calendar each line's day bar is one solid block (e.g. "8.0h") even when several shipments make it up. Clicking a line opens the "Line N · X planned" popup listing shipments (Hours/Start/Done). He can't see which part of the calendar belongs to which shipment. His words: "when you click a link it segments it from all the planned shipments so it's easy to view and doesn't make it super complicated. create a way to map it to the shipment as well."
+## Phone problems found on real data at 390px
+1. **The panel table is too wide.** The DONE column is cut off ("Thu 12/1…") and long names wrap over 4 lines. On phone (max-width ~600px), each panel row must be compact: shipment name (single line, ellipsis) + hours + done time on one line, with start stacked underneath in small muted text or dropped. The "Show in list" link and ✎ button must stay tappable.
+2. **The panel takes over the screen.** On phone, cap the panel's height at ~40vh, with the rows scrolling inside it. The header ("Line N · X planned" + ✕) stays visible. The focused day must remain visible in the first screen after tapping a bar.
+3. **The hour tick labels overlap at the top** (7 8 9… mush). Check origin/main first; it may predate this PR. Either way, fix it on phone: show fewer ticks (e.g. 7, 10, 1, 4) or hide them under ~600px.
 
-## Build
-1. **Per-shipment boundaries in day bars.** Each line's day bar shows thin dividers between shipments (by itemId from the existing work segments). Keep it visually quiet: the default look stays close to today's, no new colors per shipment.
-2. **Focus mode.** In the Line popup, each shipment row is clickable. Clicking it focuses that shipment: on every day and every line it touches, its portion of the bar is highlighted and labeled "<name> · <hours that day>h"; everything else on the calendar is dimmed. A "Focused: <name> ✕" chip at the top of the calendar exits focus; clicking the same row again or pressing Esc exits too. Focus survives the 10s poll / re-render and month navigation (keyed by item id; if the item disappears, clear focus).
-3. **Reverse mapping.** Hovering a shipment's part of a bar shows a tooltip (name, type, hours that day, start → finish). Clicking/tapping it focuses that shipment AND offers "Show in work list" which switches to/scrolls to that item's row in the Line Hours work list and briefly highlights it. Must work on touch (tap), not just hover.
-4. Do NOT add the Google Sheet link (out of scope v1).
+## Verify (real browser, required)
+Reuse scripts/verify-linehours-ui.mjs (stubs all Supabase calls, so it never touches the real DB). Launch with installed Chrome: `executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'`. NEVER background a command and wait — you're non-interactive and nothing will wake you. Start the dev server with `&`, poll with curl in the foreground, run the script, then kill the server. Use a fixture shipment with a long name (e.g. "Chica (EA 916) Holiday Restock"). At 390x844, assert:
+- no panel cell has scrollWidth > clientWidth (except ellipsized names)
+- panel height ≤ 45% of the viewport
+- the focused day cell is within the viewport after tapping
+- no two hour-tick labels overlap (compare bounding boxes)
 
-## Hard constraints
-- View only. Do not change scheduling math in lib/linehours.ts (reading/exporting existing segment data is fine). Do not change lib/db.ts writes, Supabase schema, or anything writing line_hours_items (a sheet sync writes l1–l4/type/date/note every 5 min).
-- Don't change other tabs. Existing tests must pass unchanged. Add tests (tests/ jsdom pattern like linehours-ui.test.ts): dividers render per item, focus highlights only that item across days/lines and dims others, Esc/chip clear focus, reverse click focuses correct item and jumps to its row, focus cleared when item disappears.
-- Branch `feat/lh-shipment-focus`; commit (end messages with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`), push, open a **draft** PR to main with plain-English body + test results, ending with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`. Never push main, never merge, never force-push. No .env, no secrets.
-- `npm test` and `npm run build` must pass before the PR. Print PR URL last.
+Save docs/screens/phone2-*.png (panel open + focused, before/after) and desktop2-*.png. Add jsdom tests where feasible.
+
+## Constraints
+- View-only: CSS / prototype markup only. No lib/linehours.ts, db.ts, schema or data writes. Other tabs untouched.
+- Commits end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Push to fix/lh-line-click (no force-push, no main, no merge). Add a "Phone round 2" section to PR #19's body, keeping the final `🤖 Generated with [Claude Code](https://claude.com/claude-code)` line.
+- `npm test` + `npm run build` pass. Print the PR URL last.

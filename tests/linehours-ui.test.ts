@@ -392,8 +392,8 @@ describe('Line Hours tab — shipment focus & calendar mapping', () => {
     click(bar);
     expect(($('#lhPop') as HTMLElement).style.display).toBe('block');
     click($('#lhPop [data-lh-focus="itA"]')!);
-    // The popup closes so it doesn't cover the days that just lit up.
-    expect(($('#lhPop') as HTMLElement).style.display).not.toBe('block');
+    // The panel is docked above the calendar, not a floating popup, so it stays open.
+    expect(($('#lhPop') as HTMLElement).style.display).toBe('block');
     expect(($('#lhFocusBar') as HTMLElement).style.display).not.toBe('none');
     expect($('#lhFocusBar')!.textContent).toContain('Alpha Shipment');
     const cell = dayCell();
@@ -401,7 +401,9 @@ describe('Line Hours tab — shipment focus & calendar mapping', () => {
     const segB = cell.querySelector('[data-lh-seg="itB"]')!;
     expect(segA.classList.contains('lh-seg-on')).toBe(true);
     expect(segB.classList.contains('lh-seg-dim')).toBe(true);
-    expect(segA.textContent).toContain('Alpha Shipment');
+    // Focused labels show hours only, never the name — the name lives in the chip/tooltip.
+    expect(segA.textContent).toContain('4.0h');
+    expect(segA.textContent).not.toContain('Alpha Shipment');
     // A single-shipment bar on a different line (unrelated to the focused shipment) is dimmed too.
     const otherLineBar = $('[data-lh-day="2026-11-16"] [data-lh-line="2"] [data-lh-busy]');
     expect(otherLineBar!.classList.contains('lhb-dim')).toBe(true);
@@ -425,7 +427,7 @@ describe('Line Hours tab — shipment focus & calendar mapping', () => {
     expect(($('#lhFocusBar') as HTMLElement).style.display).toBe('none');
   });
 
-  it('clicking a shipment\'s own slice on the calendar focuses it and jumps to its work-list row', async () => {
+  it('clicking a shipment\'s own slice on the calendar focuses it without jumping the page', async () => {
     lineHoursResult = () => Promise.resolve(seedTwoItemsSameLine());
     await boot();
     switchToLineHours();
@@ -433,6 +435,19 @@ describe('Line Hours tab — shipment focus & calendar mapping', () => {
     click(segB);
     expect(($('#lhFocusBar') as HTMLElement).style.display).not.toBe('none');
     expect($('#lhFocusBar')!.textContent).toContain('Beta Shipment');
+    // No automatic scroll/flash to the work list — that only happens via "Show in list".
+    let row: HTMLElement | null = null;
+    for (const tr of $$('#lhItemsTbl tr.lhrow')) if (tr.dataset.id === 'itB') row = tr;
+    expect(row).not.toBeNull();
+    expect(row!.classList.contains('lh-row-flash')).toBe(false);
+  });
+
+  it('"Show in list" on a panel row jumps to and flashes its work-list row', async () => {
+    lineHoursResult = () => Promise.resolve(seedTwoItemsSameLine());
+    await boot();
+    switchToLineHours();
+    click(dayCell().querySelector('[data-lh-seg="itB"]')!);
+    click($('#lhPop [data-lh-show="itB"]')!);
     let row: HTMLElement | null = null;
     for (const tr of $$('#lhItemsTbl tr.lhrow')) if (tr.dataset.id === 'itB') row = tr;
     expect(row).not.toBeNull();
@@ -457,5 +472,145 @@ describe('Line Hours tab — shipment focus & calendar mapping', () => {
     expect(dbCalls.deleteLineHoursItem).toHaveBeenCalledWith('itA');
     expect(($('#lhFocusBar') as HTMLElement).style.display).toBe('none');
     spy.mockRestore();
+  });
+
+  it('tapping a line summary card opens the docked panel for that line, with nothing focused', async () => {
+    lineHoursResult = () => Promise.resolve(seedTwoItemsSameLine());
+    await boot();
+    switchToLineHours();
+    click($('.lh-sum[data-lh-line="1"]')!);
+    expect(($('#lhPop') as HTMLElement).style.display).toBe('block');
+    expect($('#lhPop')!.textContent).toContain('Line 1');
+    expect(($('#lhFocusBar') as HTMLElement).style.display).toBe('none');
+    expect(dayCell().querySelector('.lh-seg-on')).toBeNull();
+  });
+
+  it('tapping a single-shipment bar opens its panel and focuses the one shipment', async () => {
+    lineHoursResult = () => Promise.resolve(seedTwoItemsSameLine());
+    await boot();
+    switchToLineHours();
+    const soleBarSelector = '[data-lh-day="2026-11-16"] [data-lh-line="2"] [data-lh-busy]';
+    click($(soleBarSelector)!);
+    expect(($('#lhPop') as HTMLElement).style.display).toBe('block');
+    expect($('#lhPop')!.textContent).toContain('Line 2');
+    expect(($('#lhFocusBar') as HTMLElement).style.display).not.toBe('none');
+    expect($('#lhFocusBar')!.textContent).toContain('Gamma Shipment');
+    // The calendar re-renders on focus, so re-query rather than reuse the pre-click node.
+    const focused = $(soleBarSelector)!;
+    expect(focused.classList.contains('lh-seg-on')).toBe(true);
+    // Hours-only label, even on a sole-shipment bar — the name lives in the chip/tooltip only.
+    expect(focused.textContent).toContain('1.0h');
+    expect(focused.textContent).not.toContain('Gamma Shipment');
+  });
+
+  it('a focused incoming slice gets the same lh-seg-on class as a focused floor slice — no outline-only variant', async () => {
+    lineHoursResult = () =>
+      Promise.resolve({
+        items: [
+          {
+            id: 'itP',
+            name: 'PO Shipment',
+            type: 'PO',
+            date: '2026-11-17T15:00:00.000Z',
+            hours: { 3: 2 },
+            priority: false,
+            done: {},
+            updatedAt: '2026-11-15T12:00:00.000Z',
+            updatedBy: 'Jared',
+            note: '',
+          },
+        ],
+        people: ['Jared'],
+      });
+    await boot();
+    switchToLineHours();
+    const barSelector = '[data-lh-line="3"] [data-lh-busy]';
+    const bar = $(barSelector)!;
+    expect(bar.classList.contains('lhb-in')).toBe(true);
+    click(bar);
+    const focused = $(barSelector)!;
+    // Same class name marks focus regardless of on-floor vs incoming vs unconfirmed kind — no
+    // separate outline-only variant exists.
+    expect(focused.classList.contains('lh-seg-on')).toBe(true);
+    expect(focused.classList.contains('lhb-in')).toBe(true);
+    expect(focused.className).not.toMatch(/outline/i);
+  });
+
+  it('tapping the focused row in the panel again unfocuses it', async () => {
+    lineHoursResult = () => Promise.resolve(seedTwoItemsSameLine());
+    await boot();
+    switchToLineHours();
+    click(dayCell().querySelector('[data-lh-busy]')!);
+    click($('#lhPop [data-lh-focus="itA"]')!);
+    expect(($('#lhFocusBar') as HTMLElement).style.display).not.toBe('none');
+    click($('#lhPop [data-lh-focus="itA"]')!);
+    expect(($('#lhFocusBar') as HTMLElement).style.display).toBe('none');
+    expect(dayCell().querySelector('.lh-seg-on')).toBeNull();
+  });
+
+  it('tapping a bar on a different line switches the panel and focuses the new shipment', async () => {
+    lineHoursResult = () => Promise.resolve(seedTwoItemsSameLine());
+    await boot();
+    switchToLineHours();
+    click(dayCell().querySelector('[data-lh-busy]')!);
+    click($('#lhPop [data-lh-focus="itA"]')!);
+    expect($('#lhPop')!.textContent).toContain('Line 1');
+    expect($('#lhFocusBar')!.textContent).toContain('Alpha Shipment');
+    const otherLineBarSelector = '[data-lh-day="2026-11-16"] [data-lh-line="2"] [data-lh-busy]';
+    click($(otherLineBarSelector)!);
+    expect($('#lhPop')!.textContent).toContain('Line 2');
+    expect($('#lhFocusBar')!.textContent).toContain('Gamma Shipment');
+    expect($(otherLineBarSelector)!.classList.contains('lh-seg-on')).toBe(true);
+  });
+
+  it('Esc and the panel\'s close button both close the panel and clear focus', async () => {
+    lineHoursResult = () => Promise.resolve(seedTwoItemsSameLine());
+    await boot();
+    switchToLineHours();
+    click(dayCell().querySelector('[data-lh-busy]')!);
+    click($('#lhPop [data-lh-focus="itA"]')!);
+    expect(($('#lhPop') as HTMLElement).style.display).toBe('block');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(($('#lhPop') as HTMLElement).style.display).toBe('none');
+    expect(($('#lhFocusBar') as HTMLElement).style.display).toBe('none');
+    // Reopen, then close via the panel's own ✕ button instead of Esc.
+    click(dayCell().querySelector('[data-lh-busy]')!);
+    click($('#lhPop [data-lh-focus="itA"]')!);
+    expect(($('#lhPop') as HTMLElement).style.display).toBe('block');
+    click($('#lhPop [data-lh-popclose]')!);
+    expect(($('#lhPop') as HTMLElement).style.display).toBe('none');
+    expect(($('#lhFocusBar') as HTMLElement).style.display).toBe('none');
+  });
+
+  it('scrolling does not close the docked panel', async () => {
+    lineHoursResult = () => Promise.resolve(seedTwoItemsSameLine());
+    await boot();
+    switchToLineHours();
+    click(dayCell().querySelector('[data-lh-busy]')!);
+    expect(($('#lhPop') as HTMLElement).style.display).toBe('block');
+    window.dispatchEvent(new Event('scroll'));
+    document.dispatchEvent(new Event('scroll'));
+    expect(($('#lhPop') as HTMLElement).style.display).toBe('block');
+  });
+
+  it('clicking idle, out-of-work, an empty day and days-off still opens the right dialog', async () => {
+    lineHoursResult = () => Promise.resolve(seedTwoItemsSameLine());
+    await boot();
+    switchToLineHours();
+    // Idle / out-of-work fill on line 1 opens the add-work modal prefilled at that time.
+    const fill = $('[data-lh-day="2026-11-16"] [data-lh-line="1"] [data-lh-fill]');
+    if (fill) {
+      click(fill);
+      expect($('#lhItemOverlay')!.classList.contains('on')).toBe(true);
+      $('#lhItemOverlay')!.classList.remove('on');
+    }
+    // An empty line-4 day cell (no shipments scheduled) opens the add-work modal too.
+    const emptyCell = $('[data-lh-day="2026-11-16"] [data-lh-line="4"]')!.closest('[data-lh-day]')!;
+    click(emptyCell);
+    expect($('#lhItemOverlay')!.classList.contains('on')).toBe(true);
+    $('#lhItemOverlay')!.classList.remove('on');
+    // Days off opens the days-off overlay via the toolbar button, unaffected by the panel rewrite.
+    click($('#lhDaysOff')!);
+    expect($('#lhOffOverlay')!.classList.contains('on')).toBe(true);
   });
 });
