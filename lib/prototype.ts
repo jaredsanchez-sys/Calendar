@@ -1658,6 +1658,7 @@ function lhClosePop(){const p=$('#lhPop');if(p){p.style.display='none';}lhPopLin
 function lhToggleFocus(id){
   id=String(id);
   lhFocusId=lhFocusId===id?null:id;
+  if(lhFocusId)lhClosePop();  // the popup sits over the calendar — get it out of the way of the focused days
   renderLineHoursCalendar(); // also refreshes the open Line popup's rows, see its own setTimeout
 }
 function lhClearFocus(){
@@ -1731,7 +1732,7 @@ function lhSegMerge(b){
 // no label, no color) and — when a shipment is focused — a highlighted, labeled slice with
 // everything else in the block dimmed. Returns the overlay html plus whether the focused
 // shipment (if any) actually lives in this block, so the caller can dim/label the whole bar.
-function lhSegOverlay(b,line){
+function lhSegOverlay(b,line,bw){  // bw = block width as % of the day, for label fitting
   const segs=lhSegMerge(b);
   let focusMatch=false, html='';
   if(segs.length>1){
@@ -1746,7 +1747,9 @@ function lhSegOverlay(b,line){
       const dim=!!(lhFocusId&&!isOn);
       const tip=`${name||'Shipment'}${it?' · '+it.type:''} · ${hrs.toFixed(1)}h · ${lhFmtDate(new Date(sp.s))} → ${LH.fmtLAClock(new Date(sp.e))}`;
       const divCls=i<segs.length-1?' lh-seg-div':'';
-      return `<i class="lh-seg${isOn?' lh-seg-on':''}${dim?' lh-seg-dim':''}${divCls}" style="left:${l}%;width:${w}%" data-lh-seg="${escH(String(sp.itemId))}" title="${escH(tip)}">${isOn?`<span class="lh-seg-lbl">${escH(name)} · ${hrs.toFixed(1)}h</span>`:''}</i>`;
+      // Narrow slices can't fit "name · hours": fall back to hours only, then nothing (name stays in the tooltip).
+      const dayW=w*bw/100, segLbl=dayW>=30?`${escH(name)} · ${hrs.toFixed(1)}h`:(dayW>=13?`${hrs.toFixed(1)}h`:'');
+      return `<i class="lh-seg${isOn?' lh-seg-on':''}${dim?' lh-seg-dim':''}${divCls}" style="left:${l}%;width:${w}%" data-lh-seg="${escH(String(sp.itemId))}" title="${escH(tip)}">${isOn&&segLbl?`<span class="lh-seg-lbl">${segLbl}</span>`:''}</i>`;
     }).join('');
   }else if(segs.length===1){
     focusMatch=!!(lhFocusId&&String(segs[0].itemId)===lhFocusId);
@@ -1803,13 +1806,13 @@ function lhChipsForDay(line,lane,d){
       :`Line ${line} · ${b.floor?'on the floor':'incoming'} · busy ${lhFmtDate(new Date(b.s))} → ${LH.fmtLAClock(new Date(b.e))} · ${hrs.toFixed(1)}h of work`;
     const key=`${line}-${d.year}-${d.month}-${d.day}-${b.s}`;
     lhBlockInfo[key]={line,s:b.s,e:b.e,hrs,parts:b.parts};
-    const seg=lhSegOverlay(b,line);
+    const seg=lhSegOverlay(b,line,r-l);
     const soleFocus=seg.segs.length<=1&&seg.focusMatch;
     const dimWhole=!!(lhFocusId&&!seg.focusMatch);
     let label=r-l>=13?`${hrs.toFixed(1)}h`:'';
     if(soleFocus){
       const it=lhItems.find(x=>String(x.id)===String(seg.segs[0].itemId));
-      label=`${escH(it?(it.name||it.type):'')} · ${hrs.toFixed(1)}h`;
+      label=r-l>=30?`${escH(it?(it.name||it.type):'')} · ${hrs.toFixed(1)}h`:(r-l>=13?`${hrs.toFixed(1)}h`:'');
     }else if(seg.segs.length>1&&seg.focusMatch){
       label='';
     }

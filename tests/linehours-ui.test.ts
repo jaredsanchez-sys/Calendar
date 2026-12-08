@@ -392,6 +392,8 @@ describe('Line Hours tab — shipment focus & calendar mapping', () => {
     click(bar);
     expect(($('#lhPop') as HTMLElement).style.display).toBe('block');
     click($('#lhPop [data-lh-focus="itA"]')!);
+    // The popup closes so it doesn't cover the days that just lit up.
+    expect(($('#lhPop') as HTMLElement).style.display).not.toBe('block');
     expect(($('#lhFocusBar') as HTMLElement).style.display).not.toBe('none');
     expect($('#lhFocusBar')!.textContent).toContain('Alpha Shipment');
     const cell = dayCell();
