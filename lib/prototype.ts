@@ -1588,6 +1588,7 @@ function renderLineHoursItems(){
       <td class="lhw-main">
         <div class="lhw-top"><input data-lh-field="name" value="${escH(it.name)}" class="lhw-name" placeholder="PO #, scrape, ARC…">
           <select data-lh-field="type" class="lhw-type">${typeOpts(it.type)}</select>
+          ${it.type==='PO'?`<select data-lh-field="po_status" class="lhw-postatus" ${lhPoStatusMissing?'disabled title="Run supabase/08_po_status.sql to enable"':'title="Arrival status: Auto follows the main calendar"'}><option value="auto"${!it.po_status?' selected':''}>Arrival: Auto</option><option value="confirmed"${it.po_status==='confirmed'?' selected':''}>Arrival: Confirmed</option><option value="tentative"${it.po_status==='tentative'?' selected':''}>Arrival: Tentative</option></select>`:''}
           <label class="lhw-star" title="Priority: jump ahead of non-priority items ready at the same moment"><input type="checkbox" data-lh-field="priority" ${it.priority?'checked':''}><span>★</span></label></div>
         <input data-lh-field="note" value="${escH(it.note||'')}" class="lhw-note" placeholder="Add a note…" title="${escH(it.note||'')}">
         <div class="lhw-upd">${upd}${stale?'<span class="lh-stale-mark">⚠ stale</span>':''}</div>
@@ -2220,6 +2221,7 @@ $('#lhItemsTbl')?.addEventListener('change',e=>{
     const f=fieldInput.dataset.lhField;
     if(f==='priority')it.priority=fieldInput.checked;
     else if(f==='date'){const d=LH.fromLAInputValue(fieldInput.value);it.date=d?d.toISOString():null;}
+    else if(f==='po_status'){if(lhPoStatusMissing)return;it.po_status=fieldInput.value==='auto'?null:fieldInput.value;}
     else it[f]=fieldInput.value;
     lhTouch(it);lhSaveItem(it);renderLineHoursItems();renderLineHoursCalendar();
     return;

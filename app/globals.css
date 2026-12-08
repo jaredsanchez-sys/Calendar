@@ -326,6 +326,8 @@
   .lh-pill-link:hover{color:var(--txt)}
   .lh-pill-noev{color:var(--txt3)}
   .lh-pill-mismatch{color:var(--warn)}
+  .lhw-postatus{font-size:11px;margin-left:4px;max-width:150px}
+  .lhw-postatus:disabled{opacity:.5;cursor:not-allowed}
   .lh-pill-manual{color:var(--txt2)}
   .lh-pill-auto{background:transparent;border:none;color:var(--accent);cursor:pointer;font-size:10.5px;padding:0;text-decoration:underline}
   .lh-pill-auto:hover{color:var(--txt)}

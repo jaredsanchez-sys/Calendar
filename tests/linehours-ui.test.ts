@@ -908,4 +908,41 @@ describe('Line Hours tab — CONFIRMED vs TENTATIVE incoming POs (see lib/poconf
     expect(saved.hours[1]).toBe(5);
     expect(saved.po_status).toBe('confirmed');
   });
+  it('PO work-list rows have an inline Arrival status select; an undated PO can be forced to Confirmed and back to Auto', async () => {
+    lineHoursResult = () =>
+      Promise.resolve({
+        items: [
+          mkPoItem({ id: 'poInline', name: 'HS 906', date: null, po_status: null, hours: { 1: 3 } }),
+          mkPoItem({ id: 'scrInline', name: 'Scrape 12.07', type: 'Scrape', po_status: null, hours: { 2: 2 } }),
+        ],
+        people: ['Jared'],
+      });
+    await boot();
+    switchToLineHours();
+    const sel = $('tr.lhrow[data-id="poInline"] [data-lh-field="po_status"]') as HTMLSelectElement;
+    expect(sel).not.toBeNull();
+    expect(sel.disabled).toBe(false);
+    expect(sel.value).toBe('auto');
+    expect($('tr.lhrow[data-id="scrInline"] [data-lh-field="po_status"]')).toBeNull();
+    setVal(sel, 'confirmed');
+    let [saved] = dbCalls.upsertLineHoursItem.mock.calls.at(-1)!;
+    expect(saved.po_status).toBe('confirmed');
+    expect($('tr.lhrow[data-id="poInline"] .lh-pill-row')!.textContent).toMatch(/CONFIRMED/i);
+    setVal($('tr.lhrow[data-id="poInline"] [data-lh-field="po_status"]')!, 'auto');
+    [saved] = dbCalls.upsertLineHoursItem.mock.calls.at(-1)!;
+    expect(saved.po_status).toBeNull();
+  });
+
+  it('the inline Arrival status select is disabled with the migration hint when the column is missing', async () => {
+    lineHoursResult = () =>
+      Promise.resolve({
+        items: [mkPoItem({ id: 'poInlineNoCol', name: 'EA 916', date: '2026-11-20T15:00:00.000Z', hours: { 1: 4 } })],
+        people: ['Jared'],
+      });
+    await boot();
+    switchToLineHours();
+    const sel = $('tr.lhrow[data-id="poInlineNoCol"] [data-lh-field="po_status"]') as HTMLSelectElement;
+    expect(sel.disabled).toBe(true);
+    expect(sel.title).toContain('supabase/08_po_status.sql');
+  });
 });
