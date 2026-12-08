@@ -747,6 +747,23 @@ function isMissingTableError(error: unknown): boolean {
   return /relation .* does not exist|could not find the table/i.test(e.message || '');
 }
 
+// ----- po_status (supabase/08_po_status.sql, added on top of 04_line_hours.sql) -----
+// Same "works before the migration runs" pattern as the rest of Line Hours: if the column
+// isn't there yet, reads just come back without the key and writes are retried without it,
+// rather than crashing the whole save.
+let poStatusColumnMissing = false;
+
+export function isPoStatusColumnMissing(): boolean {
+  return poStatusColumnMissing;
+}
+
+function isMissingPoStatusColumnError(error: unknown): boolean {
+  const e = error as { code?: string; message?: string } | null | undefined;
+  if (!e) return false;
+  if (e.code === 'PGRST204' || e.code === '42703') return true;
+  return /po_status/i.test(e.message || '') && /column/i.test(e.message || '');
+}
+
 interface LineHoursItemRow {
   id: string;
   name: string;
@@ -765,6 +782,7 @@ interface LineHoursItemRow {
   updated_at: string;
   note: string | null;
   sort_order: number;
+  po_status?: 'confirmed' | 'tentative' | null;
 }
 
 function lineHoursItemToRow(it: LineHoursItem, sortOrder: number): LineHoursItemRow {
@@ -786,6 +804,7 @@ function lineHoursItemToRow(it: LineHoursItem, sortOrder: number): LineHoursItem
     updated_at: it.updatedAt,
     note: it.note ?? null,
     sort_order: sortOrder,
+    po_status: it.po_status ?? null,
   };
 }
 
@@ -802,6 +821,10 @@ function lineHoursItemFromRow(r: LineHoursItemRow): LineHoursItem {
   };
   if (r.updated_by != null) item.updatedBy = r.updated_by;
   if (r.note != null) item.note = r.note;
+  // Only set the key when the row actually had it — if supabase/08_po_status.sql hasn't been
+  // run yet, Supabase's select('*') simply omits the column rather than erroring, and the UI
+  // treats a missing key as "Auto" (see isPoStatusColumnMissing).
+  if ('po_status' in r) item.po_status = r.po_status ?? null;
   return item;
 }
 
@@ -819,8 +842,12 @@ export async function loadLineHoursData(): Promise<{ items: LineHoursItem[]; peo
     if (isMissingTableError(peopleRes.error)) throw new LineHoursTablesMissingError();
     throw peopleRes.error;
   }
+  const rows = (itemsRes.data as LineHoursItemRow[] | null) || [];
+  // No rows to inspect — assume the migration has been run rather than flipping the UI into
+  // "disabled" for an empty work list.
+  if (rows.length > 0) poStatusColumnMissing = !('po_status' in rows[0]);
   return {
-    items: ((itemsRes.data as LineHoursItemRow[] | null) || []).map(lineHoursItemFromRow),
+    items: rows.map(lineHoursItemFromRow),
     people: ((peopleRes.data as { name: string }[] | null) || []).map((r) => r.name),
   };
 }
@@ -829,7 +856,17 @@ export async function upsertLineHoursItem(item: LineHoursItem, sortOrder: number
   const sb = getSupabase();
   const row = lineHoursItemToRow(item, sortOrder);
   const { error } = await sb.from('line_hours_items').upsert(row, { onConflict: 'id' });
-  if (error) throw reportWriteFailure(error);
+  if (error) {
+    if (isMissingPoStatusColumnError(error)) {
+      poStatusColumnMissing = true;
+      const { po_status: _dropped, ...rowWithoutPoStatus } = row;
+      const retry = await sb.from('line_hours_items').upsert(rowWithoutPoStatus, { onConflict: 'id' });
+      if (retry.error) throw reportWriteFailure(retry.error);
+      mirrorLocalBackupHint();
+      return;
+    }
+    throw reportWriteFailure(error);
+  }
   mirrorLocalBackupHint();
 }
 

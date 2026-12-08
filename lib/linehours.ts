@@ -30,6 +30,8 @@ export interface LineHoursItem {
   updatedAt: string;
   updatedBy?: string;
   note?: string;
+  /** Manual override of the calendar-derived confirm/tentative status. null/absent = Auto. */
+  po_status?: 'confirmed' | 'tentative' | null;
 }
 
 export type SegmentKind = 'work' | 'unconfirmed' | 'gap';
