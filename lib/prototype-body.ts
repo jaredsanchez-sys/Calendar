@@ -166,7 +166,8 @@ export const PROTOTYPE_BODY_HTML = `
           <span><i class="dot" style="background:var(--lh3)"></i>Line 3</span>
           <span><i class="dot" style="background:var(--lh4)"></i>Line 4</span>
           <span><span class="lhk lhb-inc" style="--c:var(--txt3)"></span>on the floor (work now)</span>
-          <span><span class="lhk lhb-in" style="--c:var(--txt3)"></span>incoming (PO / scrape)</span>
+          <span><span class="lhk lhb-in lhb-poconf" style="--c:var(--txt3)"></span>confirmed incoming ✓</span>
+          <span><span class="lhk lhb-in lhb-potent" style="--c:var(--txt3)"></span>tentative incoming (TENT)</span>
           <span><span class="lhk lhb-idle"></span>idle between work</span>
           <span><span class="lhk lhb-out"></span>out of work</span>
           <span><span class="lhk lh-offk"></span>day off / blackout</span>
