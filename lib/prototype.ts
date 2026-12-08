@@ -1866,7 +1866,7 @@ function lhChipsForDay(line,lane,d,now){
     const soleFocus=seg.segs.length<=1&&seg.focusMatch;
     const dimWhole=!!(lhFocusId&&!seg.focusMatch);
     const tag=statusTag?(statusTag==='tentative'?' TENT':' ✓'):'';
-    let label=r-l>=13?`${hrs.toFixed(1)}h${tag}`:'';
+    let label=r-l>=4?`${hrs.toFixed(1)}h${tag}`:'';
     let focusLbl='';
     // A tap on a single-shipment bar focuses that one shipment, same as tapping a slice does.
     const soleItem=seg.segs.length===1?`data-lh-sole="${escH(String(seg.segs[0].itemId))}"`:'';
@@ -1902,8 +1902,20 @@ function lhFitFocusLabels(){
     span.textContent=span.dataset.lhLbl||'';
     if(span.scrollWidth>span.clientWidth)span.textContent='';
   }
+  // Bar labels ("2.0h TENT" / "4.0h ✓"): measure for real. If the status tag doesn't fit, drop
+  // the tag (the bar's own style still says confirmed vs tentative); if even the hours don't fit, drop all.
+  for(const span of document.querySelectorAll('#lhCalendar .lhb > span')){
+    if(span.dataset.lhFull==null)span.dataset.lhFull=span.textContent||'';
+    // The span is inline, so compare its rendered width with the bar's inner width (minus 4px padding each side).
+    const bar=span.parentElement, room=bar?bar.clientWidth-8:0;
+    const over=()=>span.getBoundingClientRect().width>room+0.5;
+    span.textContent=span.dataset.lhFull;
+    if(!bar||bar.clientWidth===0||!over())continue; // no layout (hidden/test DOM): leave as-is
+    span.textContent=span.dataset.lhFull.replace(/ (TENT|✓)$/,'');
+    if(over())span.textContent='';
+  }
 }
-addEventListener('resize',()=>{if(lhFocusId)lhFitFocusLabels();},{passive:true});
+addEventListener('resize',()=>lhFitFocusLabels(),{passive:true});
 function lhMinClock(m){const h=Math.floor(m/60),mm=m%60,ap=h>=12?'PM':'AM',h12=h%12||12;return h12+(mm?':'+String(mm).padStart(2,'0'):'')+' '+ap;}
 function lhHHMMToMin(v){const m=/^(\d{1,2}):(\d{2})/.exec(v||'');return m?Number(m[1])*60+Number(m[2]):null;}
 function lhFmtYmd(s){const [y,m,d]=s.split('-').map(Number);const wd=new Date(Date.UTC(y,m-1,d)).getUTCDay();return `${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][wd]} ${m}/${d}`;}
