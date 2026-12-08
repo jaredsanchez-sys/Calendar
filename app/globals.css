@@ -263,6 +263,23 @@
   .lhb-idle{border:1px dashed var(--danger);color:#fca5a5;background:rgba(239,68,68,.1)}
   .lhb-out{border:1px dashed var(--warn);color:#fcd88a;background:rgba(245,158,11,.1)}
   .lhb:hover{filter:brightness(1.2);z-index:4}
+  .lhb-dim{opacity:.25}
+  .lh-seg{position:absolute;top:0;bottom:0;cursor:pointer}
+  .lh-seg-div{border-right:1px solid rgba(0,0,0,.35)}
+  .lh-seg-on{outline:2px solid var(--accent);outline-offset:-2px;z-index:3;border-radius:3px}
+  .lh-seg-dim{opacity:.3}
+  .lh-seg-lbl{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;white-space:nowrap;overflow:hidden;padding:0 3px;color:var(--txt);background:color-mix(in srgb,var(--c) 55%,var(--surface) 45%);border-radius:2px}
+  .lh-off-dim{opacity:.35}
+  .lh-focusbar{margin:4px 0 10px}
+  .lh-focuschip{display:inline-flex;align-items:center;gap:8px;background:var(--surface2);border:1px solid var(--accent);border-radius:999px;padding:5px 8px 5px 12px;font-size:12.5px;color:var(--txt)}
+  .lh-focuschip button{border:none;background:transparent;color:var(--txt2);cursor:pointer;font-size:13px;line-height:1;padding:2px 4px}
+  .lh-focuschip button:hover{color:var(--txt)}
+  tr[data-lh-focus]{cursor:pointer}
+  tr[data-lh-focus]:hover td{background:var(--surface2)}
+  tr.lh-pop-row-on td{background:color-mix(in srgb,var(--accent) 14%,transparent)}
+  .lh-pop-editbtn{margin-left:6px;opacity:.7;cursor:pointer}
+  .lh-pop-editbtn:hover{opacity:1}
+  tr.lh-row-flash td{background:color-mix(in srgb,var(--accent) 30%,transparent)}
   .lhc{font-size:10.5px;line-height:1.55;border-radius:5px;padding:1px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;border-left:3px solid var(--c)}
   .lhc b{font-weight:700;margin-right:2px}
   .lhc-t{opacity:.8;font-variant-numeric:tabular-nums}
@@ -300,8 +317,6 @@
   table.lh-pop-t{display:table;width:100%;white-space:normal;border-collapse:collapse;font-size:13px}
   table.lh-pop-t th{text-align:left;font-size:11px;color:var(--txt3);font-weight:600;padding:4px 6px;border-bottom:1px solid var(--line)}
   table.lh-pop-t td{padding:7px 6px;border-bottom:1px solid var(--line);vertical-align:middle}
-  table.lh-pop-t tr[data-lh-edit]{cursor:pointer}
-  table.lh-pop-t tr[data-lh-edit]:hover td{background:var(--surface2)}
   .lh-pop-f{margin-top:8px;font-size:12px}
   .lh-off{position:absolute;top:0;bottom:0;z-index:4;font-style:normal;background:repeating-linear-gradient(135deg,rgba(12,14,18,.94) 0 5px,rgba(58,62,70,.94) 5px 10px);border-radius:4px;color:#d7dbe2;font-size:11px;font-weight:700;line-height:26px;text-align:center;overflow:hidden;white-space:nowrap;cursor:pointer;text-shadow:0 1px 2px #000}
   .lhk.lh-offk{background:repeating-linear-gradient(135deg,rgba(12,14,18,.94) 0 3px,rgba(58,62,70,.94) 3px 6px)}
