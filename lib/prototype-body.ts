@@ -155,6 +155,7 @@ export const PROTOTYPE_BODY_HTML = `
         </div>
         <div id="lhFocusBar" class="lh-focusbar" style="display:none"></div>
         <div id="lhSummaries" class="lh-sums"></div>
+        <div id="lhPop" class="lh-pop" style="display:none"></div>
         <div class="lh-scroll">
           <div class="lh-grid5" id="lhDow"></div>
           <div class="lh-grid5" id="lhCalendar" style="margin-top:6px"></div>
@@ -171,8 +172,7 @@ export const PROTOTYPE_BODY_HTML = `
           <span><span class="lhk lh-offk"></span>day off / blackout</span>
           <span><span class="lhk lh-nowk"></span>now</span>
         </div>
-        <div id="lhPop" class="lh-pop" style="display:none"></div>
-        <p class="note">Each day reads left to right, 7 AM to 4 PM (hours along the top). Bars show how busy each line is; thin dividers split a bar into the shipments that make it up when there's more than one. Hover or tap a shipment's slice for its name, hours and start/finish; tap it to focus that shipment everywhere on the calendar and jump to it in the work list below. Shaded slivers are breaks and lunch; Friday is hatched after 1:30. Tap a bar (with one shipment) or a line card to see everything planned on that line. Dark hatched blocks are days off (no work scheduled); set them with Days off. Click a day, idle or "out of work" to add work.</p>
+        <p class="note">Each day reads left to right, 7 AM to 4 PM (hours along the top). Bars show how busy each line is; thin dividers split a bar into the shipments that make it up when there's more than one. Hover or tap a shipment's slice for its name, hours and start/finish; tap it to focus that shipment everywhere on the calendar and open its line's plan, with a link to jump to it in the work list below. Shaded slivers are breaks and lunch; Friday is hatched after 1:30. Tap a bar (with one shipment) or a line card to see everything planned on that line. Dark hatched blocks are days off (no work scheduled); set them with Days off. Click a day, idle or "out of work" to add work.</p>
       </div>
       <details class="card lh-list" style="margin-top:16px" open>
         <summary>Work list (shipments)</summary>

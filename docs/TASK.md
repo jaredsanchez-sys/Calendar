@@ -30,3 +30,38 @@ Repeat every Step 1 click at both sizes and confirm the new behavior. Save after
 - View-only: no changes to lib/linehours.ts math, lib/db.ts, schema, or anything writing line_hours_items (a sheet sync writes it every 5 min). Other tabs untouched.
 - Branch `fix/lh-line-click`; commits end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Push, open a **draft** PR to main. The body is plain English: what was broken, what changed, test results and the screenshot file list. End it with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`. Never push main, merge or force-push. No secrets/.env. Commit the screenshots; don't commit Playwright browser binaries.
 - `npm test` and `npm run build` pass. Print the PR URL last, and above it a short report of what you saw in Step 1 (the actual cause).
+
+---
+
+# PART 2 (do after Part 1, same branch, same PR)
+
+
+Builds on top of the line-click fix (docked line plan panel, no auto-jump). Read lib/prototype.ts Line Hours section (lhSegOverlay, the busy-bar renderer, lhBar, focus chip) and app/globals.css (.lhb*, .lh-seg*, .lh-off*) first.
+
+## Owner feedback (Jared, live, focused on EA 919, week 12/14–12/18)
+"Improve the formatting, it looks very sloppy in the focus view."
+
+## Build (all in focus mode only; unfocused view must look exactly as it does now)
+1. **Labels never clip.** Focused slices show hours only ("8.0h"), never the name. The name lives only in the "Focused: <name> ✕" chip and the tooltip. After render, measure each label in the browser (if scrollWidth > clientWidth, remove the text). Never use percent-width cutoffs. Re-measure on resize.
+2. **One style.** Every focused slice is solid line color at full opacity, with no border/outline box, white non-italic label of the same weight everywhere. Incoming vs on-floor: incoming gets a subtle diagonal hatch over the solid fill, not an outline. Unconfirmed keeps its existing stripe, drawn over solid.
+3. **No slivers or empty boxes.** Focused slices get a minimum visible width (~4px) with no label and no border.
+4. **Everything else goes quiet.** Non-focused bars, idle/out-of-work blocks and days-off fade to ~15% opacity, with ALL their text hidden ("8.0h", "idle", "out of work", days-off labels). Days with no focused work on any line fade as a whole (day header stays readable).
+5. **Nothing moves.** Bar height, border radius, vertical position and left/width stay identical between focused and unfocused. No layout shift when focus turns on or off.
+
+## Verify in a real browser (required)
+Playwright Chromium (~/Library/Caches/ms-playwright/chromium-1148, use npx/devDependency, no global installs). Run dev with stubbed/fake data, NEVER writing the real DB. Seed a shipment that spans several days and lines, including a narrow slice (<0.3h) and a partial slice sharing a bar. Screenshot focused and unfocused at 1440x900 and 390x844 → docs/screens/focus-style-*.png. In the test, assert that no focused label has scrollWidth > clientWidth, and that bar bounding boxes are identical focused vs unfocused. Add jsdom tests for: hours-only labels, non-focused text hidden, single style class. Existing tests that asserted "name · hours" labels may be updated.
+
+## Hard constraints
+- View-only: no lib/linehours.ts math, lib/db.ts, schema, or line_hours_items writes. Other tabs untouched.
+- Commits end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Push the current branch. No main pushes, merges or force-pushes. Open ONE draft PR covering Part 1 + Part 2, with sections "Line click fix" and "Focus view formatting" and a screenshot list, with the body still ending in `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
+- `npm test` and `npm run build` pass. Print the PR URL last.
+
+NOTE: a previous run of this task exited after only adding playwright-core to package.json (left uncommitted). Continue from there; keep that devDependency if you use it.
+
+---
+
+# RESUME NOTE (third run — read first)
+The previous run did most of Parts 1+2 (uncommitted changes in the working tree: 158 tests pass, build compiles) and wrote `.scratch-lh-verify.mjs`. It then **exited** because it started a Chromium download in the background and "paused to wait for a notification". You are running non-interactively: **nothing can wake you. Never background a command and wait; run everything in the foreground.**
+- Do NOT download any browser. Launch Playwright with the installed Google Chrome: `chromium.launch({ executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true })`.
+- Start the dev server so the script can reach it, e.g. `npm run dev -- -p 3001 > /tmp/lh-dev.log 2>&1 &`, poll with `curl` until it's up, run the script in the foreground, then kill the server.
+- Review the uncommitted diff, finish anything in Parts 1+2 that's missing, run the browser verification, and save the screenshots in docs/screens/. Then commit (don't commit `.scratch-lh-verify.mjs`; delete it or move it under scripts/ as a documented dev-only tool with no real-DB access), push, and open the ONE draft PR. Print the PR URL last.

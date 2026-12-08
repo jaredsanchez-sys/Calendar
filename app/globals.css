@@ -249,6 +249,7 @@
   .lh-ruler{position:relative;height:17px;margin:4px 9px 0 27px;border-bottom:1px solid var(--line)}
   .lh-ruler span{position:absolute;bottom:2px;transform:translateX(-50%);font-size:11px;font-weight:500;color:var(--txt3);letter-spacing:0}
   .lh-tracks{position:relative;display:flex;flex-direction:column;gap:4px;margin-left:18px}
+  .lh-tracks.lh-day-dim{opacity:.15}
   .lh-slot{position:relative;height:26px;border-radius:4px;background:rgba(255,255,255,.025)}
   .lh-ln{position:absolute;left:-18px;top:5px;font-size:12px;font-weight:700;color:var(--c);width:12px;text-align:right}
   .lh-hr{position:absolute;top:0;bottom:0;width:0;border-left:1px solid rgba(255,255,255,.07);pointer-events:none}
@@ -263,13 +264,19 @@
   .lhb-idle{border:1px dashed var(--danger);color:#fca5a5;background:rgba(239,68,68,.1)}
   .lhb-out{border:1px dashed var(--warn);color:#fcd88a;background:rgba(245,158,11,.1)}
   .lhb:hover{filter:brightness(1.2);z-index:4}
-  .lhb-dim{opacity:.25}
+  .lhb-dim{opacity:.15}
+  .lhb-dim>span{visibility:hidden}
   .lh-seg{position:absolute;top:0;bottom:0;cursor:pointer}
   .lh-seg-div{border-right:1px solid rgba(0,0,0,.35)}
-  .lh-seg-on{outline:2px solid var(--accent);outline-offset:-2px;z-index:3;border-radius:3px}
-  .lh-seg-dim{opacity:.3}
-  .lh-seg-lbl{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;white-space:nowrap;overflow:hidden;padding:0 3px;color:var(--txt);background:color-mix(in srgb,var(--c) 55%,var(--surface) 45%);border-radius:2px}
-  .lh-off-dim{opacity:.35}
+  .lh-seg-dim{opacity:.15}
+  .lh-seg-lbl{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;font-style:normal;white-space:nowrap;overflow:hidden;padding:0 3px;color:#fff;pointer-events:none}
+  .lh-off-dim{opacity:.15;color:transparent;text-shadow:none}
+  /* Focus mode: a focused slice/bar is always one style — solid line color, full opacity, no
+     border or outline box — regardless of whether it's on-floor, incoming or unconfirmed.
+     Incoming gets a subtle hatch and unconfirmed keeps its stripe, both drawn over the solid fill. */
+  .lhb.lh-seg-on,.lh-seg.lh-seg-on{background:var(--c);border:none;outline:none;color:#fff;min-width:4px;z-index:3}
+  .lhb-in.lh-seg-on,.lhb-in .lh-seg.lh-seg-on{background-image:repeating-linear-gradient(45deg,rgba(255,255,255,.18) 0 3px,transparent 3px 7px)}
+  .lhb-unc.lh-seg-on,.lhb-unc .lh-seg.lh-seg-on{background-image:repeating-linear-gradient(45deg,rgba(255,255,255,.32) 0 4px,transparent 4px 8px)}
   .lh-focusbar{margin:4px 0 10px}
   .lh-focuschip{display:inline-flex;align-items:center;gap:8px;background:var(--surface2);border:1px solid var(--accent);border-radius:999px;padding:5px 8px 5px 12px;font-size:12.5px;color:var(--txt)}
   .lh-focuschip button{border:none;background:transparent;color:var(--txt2);cursor:pointer;font-size:13px;line-height:1;padding:2px 4px}
@@ -310,7 +317,9 @@
   .lh-pastdue{display:inline-block;font-size:10px;font-weight:600;color:#1a1a1a;background:var(--warn);border-radius:4px;padding:0 5px;margin-top:3px}
   .lh-left{font-size:10.5px;color:var(--accent);white-space:nowrap}
   .lh-tapinfo{margin-top:10px;font-size:12.5px;color:var(--txt);background:var(--surface2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;overflow-x:auto}
-  .lh-pop{position:fixed;z-index:60;width:min(440px,calc(100vw - 16px));max-height:min(70vh,520px);overflow:auto;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 40px rgba(0,0,0,.55);padding:12px 14px;font-size:13px;color:var(--txt)}
+  /* Docked in the page flow (above the calendar, below the line summary cards) — never a
+     floating overlay, so it can't cover the day the owner is looking at. */
+  .lh-pop{margin:0 0 14px;max-height:360px;overflow:auto;background:var(--surface2);border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-size:13px;color:var(--txt)}
   .lh-pop-h{display:flex;align-items:center;gap:8px;margin-bottom:8px;font-size:15px}
   .lh-pop-h button{margin-left:auto}
   .lh-pop-dot{width:12px;height:12px;border-radius:3px;background:var(--c)}
@@ -318,6 +327,8 @@
   table.lh-pop-t th{text-align:left;font-size:11px;color:var(--txt3);font-weight:600;padding:4px 6px;border-bottom:1px solid var(--line)}
   table.lh-pop-t td{padding:7px 6px;border-bottom:1px solid var(--line);vertical-align:middle}
   .lh-pop-f{margin-top:8px;font-size:12px}
+  .lh-pop-showbtn{background:transparent;border:none;color:var(--accent);cursor:pointer;font-size:11px;padding:2px 4px;margin-left:6px;text-decoration:underline}
+  .lh-pop-showbtn:hover{color:var(--txt)}
   .lh-off{position:absolute;top:0;bottom:0;z-index:4;font-style:normal;background:repeating-linear-gradient(135deg,rgba(12,14,18,.94) 0 5px,rgba(58,62,70,.94) 5px 10px);border-radius:4px;color:#d7dbe2;font-size:11px;font-weight:700;line-height:26px;text-align:center;overflow:hidden;white-space:nowrap;cursor:pointer;text-shadow:0 1px 2px #000}
   .lhk.lh-offk{background:repeating-linear-gradient(135deg,rgba(12,14,18,.94) 0 3px,rgba(58,62,70,.94) 3px 6px)}
   .lh-offtag{font-size:10px;font-weight:600;padding:1px 6px;border-radius:8px;background:#2a2e36;color:#d7dbe2;margin-left:4px}
