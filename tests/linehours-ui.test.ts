@@ -86,6 +86,7 @@ vi.mock('../lib/db', () => ({
     dbCalls.deleteLineHoursPerson(...a);
     return Promise.resolve();
   },
+  isPoStatusColumnMissing: () => false,
 }));
 
 async function boot() {
@@ -635,7 +636,7 @@ describe('Line Hours tab — CONFIRMED vs TENTATIVE incoming POs (see lib/poconf
     baseDbState.events = [{ id: 601, type: 'inbound', date: '2026-11-20', ship: 'EA 916 - 11AM' }];
     lineHoursResult = () =>
       Promise.resolve({
-        items: [mkPoItem({ id: 'poA', name: 'EA 916', date: null, hours: { 1: 4 } })],
+        items: [mkPoItem({ id: 'poA', name: 'EA 916', date: '2026-11-20T15:00:00.000Z', hours: { 1: 4 } })],
         people: ['Jared'],
       });
     await boot();
@@ -727,7 +728,7 @@ describe('Line Hours tab — CONFIRMED vs TENTATIVE incoming POs (see lib/poconf
     lineHoursResult = () =>
       Promise.resolve({
         items: [
-          mkPoItem({ id: 'poConf', name: 'EA 916', date: null, hours: { 1: 4 } }),
+          mkPoItem({ id: 'poConf', name: 'EA 916', date: '2026-11-20T15:00:00.000Z', hours: { 1: 4 } }),
           mkPoItem({ id: 'poTent', name: 'EA 999', date: '2026-11-22T15:00:00.000Z', hours: { 1: 2 } }),
         ],
         people: ['Jared'],
@@ -766,5 +767,145 @@ describe('Line Hours tab — CONFIRMED vs TENTATIVE incoming POs (see lib/poconf
     const card = $('.lh-sum[data-lh-line="1"]')!;
     expect(card.textContent).toContain('scheduled');
     expect(card.textContent).not.toContain('tent');
+  });
+
+  it('a no-date item matching an inbound+time event is Arrival unknown, never Confirmed (HS 906 regression)', async () => {
+    baseDbState.events = [{ id: 605, type: 'inbound', date: '2026-12-04', ship: 'Heartbeat 906 -10 AM' }];
+    lineHoursResult = () =>
+      Promise.resolve({
+        items: [mkPoItem({ id: 'poHS906', name: 'HS 906', date: null, po_status: null, hours: { 1: 3 } })],
+        people: ['Jared'],
+      });
+    await boot();
+    switchToLineHours();
+    const pill = $('tr.lhrow[data-id="poHS906"] .lh-pill-row')!;
+    expect(pill.querySelector('.lh-pill-conf')).toBeNull();
+    expect(pill.querySelector('.lh-pill-tent')!.textContent).toBe('Arrival unknown');
+    expect(pill.textContent).not.toContain('12/04');
+    expect(pill.querySelector('.lh-pill-mismatch')).toBeNull();
+    // Still off the calendar — no effective arrival was manufactured from the event.
+    expect($('#lhCalendar')!.textContent).not.toContain('HS 906');
+  });
+
+  it('Scrape rows never show "no calendar event" (nit: only PO rows need a calendar match)', async () => {
+    lineHoursResult = () =>
+      Promise.resolve({
+        items: [mkPoItem({ id: 'scr1', name: 'Scrape 42', type: 'Scrape', date: '2026-11-20T15:00:00.000Z', hours: { 1: 2 } })],
+        people: ['Jared'],
+      });
+    await boot();
+    switchToLineHours();
+    const pill = $('tr.lhrow[data-id="scr1"] .lh-pill-row')!;
+    expect(pill.querySelector('.lh-pill-conf')!.textContent).toBe('Confirmed');
+    expect(pill.querySelector('.lh-pill-noev')).toBeNull();
+    expect(pill.textContent).not.toContain('no calendar event');
+  });
+
+  it('a manual po_status="confirmed" override beats the calendar, shows "· manual ✋" and an ↺ auto revert button', async () => {
+    lineHoursResult = () =>
+      Promise.resolve({
+        items: [
+          mkPoItem({
+            id: 'poManual',
+            name: 'SF 910',
+            date: '2026-11-21T15:00:00.000Z',
+            po_status: 'confirmed',
+            hours: { 1: 2 },
+          }),
+        ],
+        people: ['Jared'],
+      });
+    await boot();
+    switchToLineHours();
+    const pill = $('tr.lhrow[data-id="poManual"] .lh-pill-row')!;
+    expect(pill.querySelector('.lh-pill-conf')!.textContent).toBe('Confirmed');
+    expect(pill.querySelector('.lh-pill-manual')!.textContent).toContain('manual ✋');
+    const revert = pill.querySelector('[data-lh-poauto="poManual"]') as HTMLButtonElement;
+    expect(revert).not.toBeNull();
+    click(revert);
+    expect(dbCalls.upsertLineHoursItem).toHaveBeenCalled();
+    const [saved] = dbCalls.upsertLineHoursItem.mock.calls.at(-1)!;
+    expect(saved.po_status).toBeNull();
+    const pillAfter = $('tr.lhrow[data-id="poManual"] .lh-pill-row')!;
+    expect(pillAfter.querySelector('.lh-pill-manual')).toBeNull();
+    expect(pillAfter.querySelector('[data-lh-poauto]')).toBeNull();
+  });
+
+  it('the edit dialog\'s Arrival status select reflects a manual override and is enabled when the column is present', async () => {
+    lineHoursResult = () =>
+      Promise.resolve({
+        items: [
+          mkPoItem({
+            id: 'poManual2',
+            name: 'SF 910',
+            date: '2026-11-21T15:00:00.000Z',
+            po_status: 'tentative',
+            hours: { 1: 2 },
+          }),
+        ],
+        people: ['Jared'],
+      });
+    await boot();
+    switchToLineHours();
+    const bar = $('[data-lh-line="1"] [data-lh-busy]')!;
+    click(bar);
+    expect(($('#lhPop') as HTMLElement).style.display).toBe('block');
+    click($('#lhPop [data-lh-edit="poManual2"]')!);
+    expect($('#lhItemOverlay')!.classList.contains('on')).toBe(true);
+    expect(($('#lhfPoStatus') as HTMLSelectElement).value).toBe('tentative');
+    expect(($('#lhfPoStatus') as HTMLSelectElement).disabled).toBe(false);
+    expect(($('#lhfPoStatusHint') as HTMLElement).style.display).toBe('none');
+    // Switching to Confirmed and saving applies the override.
+    setVal($('#lhfPoStatus')!, 'confirmed');
+    click($('#lhfSave')!);
+    const [saved] = dbCalls.upsertLineHoursItem.mock.calls.at(-1)!;
+    expect(saved.po_status).toBe('confirmed');
+  });
+
+  it('when the po_status column is missing (rows lack the key), the Arrival status select is disabled with a hint, and the item is treated as Auto', async () => {
+    lineHoursResult = () =>
+      Promise.resolve({
+        items: [mkPoItem({ id: 'poNoCol', name: 'EA 916', date: '2026-11-20T15:00:00.000Z', hours: { 1: 4 } })],
+        people: ['Jared'],
+      });
+    await boot();
+    switchToLineHours();
+    const pill = $('tr.lhrow[data-id="poNoCol"] .lh-pill-row')!;
+    expect(pill.querySelector('.lh-pill-manual')).toBeNull();
+    const bar = $('[data-lh-line="1"] [data-lh-busy]')!;
+    click(bar);
+    click($('#lhPop [data-lh-edit="poNoCol"]')!);
+    expect(($('#lhfPoStatus') as HTMLSelectElement).value).toBe('auto');
+    expect(($('#lhfPoStatus') as HTMLSelectElement).disabled).toBe(true);
+    expect(($('#lhfPoStatusHint') as HTMLElement).style.display).toBe('');
+    expect($('#lhfPoStatusHint')!.textContent).toContain('supabase/08_po_status.sql');
+    // Saving while the control is disabled/missing must not fabricate an override.
+    click($('#lhfSave')!);
+    const [saved] = dbCalls.upsertLineHoursItem.mock.calls.at(-1)!;
+    expect(saved.po_status).toBeUndefined();
+  });
+
+  it('an unrelated inline edit (hours) preserves an existing manual po_status rather than nulling it out', async () => {
+    lineHoursResult = () =>
+      Promise.resolve({
+        items: [
+          mkPoItem({
+            id: 'poKeep',
+            name: 'SF 910',
+            date: '2026-11-21T15:00:00.000Z',
+            po_status: 'confirmed',
+            hours: { 1: 2 },
+          }),
+        ],
+        people: ['Jared'],
+      });
+    await boot();
+    switchToLineHours();
+    const hrsInput = $('tr.lhrow[data-id="poKeep"] [data-lh-hrs="1"]')!;
+    setVal(hrsInput, '5');
+    expect(dbCalls.upsertLineHoursItem).toHaveBeenCalled();
+    const [saved] = dbCalls.upsertLineHoursItem.mock.calls.at(-1)!;
+    expect(saved.hours[1]).toBe(5);
+    expect(saved.po_status).toBe('confirmed');
   });
 });

@@ -17,6 +17,10 @@ export interface PoStatusResult {
   event?: MatchableEvent;
   effectiveArrival: Date | null;
   dateMismatch?: string;
+  /** True when a manual po_status override (not the calendar) produced this result. */
+  manual?: boolean;
+  /** True when the item has no date at all — the calendar never confirms these (see poStatus). */
+  arrivalUnknown?: boolean;
 }
 
 const SANITY_RANGE_CAP = 200;
@@ -165,7 +169,7 @@ function fmtMMDD(p: { month: number; day: number }): string {
 }
 
 export function poStatus(
-  item: Pick<LineHoursItem, 'name' | 'type' | 'date'>,
+  item: Pick<LineHoursItem, 'name' | 'type' | 'date' | 'po_status'>,
   events: MatchableEvent[],
   _now: Date
 ): PoStatusResult {
@@ -174,14 +178,35 @@ export function poStatus(
   }
 
   const ev = matchEvent(item, events);
+
+  // A manual override always wins — over the calendar match AND the no-date rule below.
+  if (item.po_status === 'confirmed') {
+    return {
+      status: 'confirmed',
+      event: ev ?? undefined,
+      effectiveArrival: item.date ? new Date(item.date) : null,
+      manual: true,
+    };
+  }
+  if (item.po_status === 'tentative') {
+    return { status: 'tentative', event: ev ?? undefined, effectiveArrival: null, manual: true };
+  }
+
+  // Arrival unknown (no date at all) is a deliberate "we don't know yet" state the vendor/owner
+  // set on purpose — the calendar must never confirm it or hand it a date/time, even if some old
+  // or unrelated event happens to match the PO number.
+  if (!item.date) {
+    return { status: 'tentative', event: ev ?? undefined, effectiveArrival: null, arrivalUnknown: true };
+  }
+
   if (!ev) {
     return { status: 'tentative', effectiveArrival: null };
   }
 
   const evDay = dayPartsOf(ev.date);
-  const itemDay = item.date ? laParts(new Date(item.date)) : null;
+  const itemDay = laParts(new Date(item.date));
   const dateMismatch =
-    itemDay && (itemDay.year !== evDay.year || itemDay.month !== evDay.month || itemDay.day !== evDay.day)
+    itemDay.year !== evDay.year || itemDay.month !== evDay.month || itemDay.day !== evDay.day
       ? fmtMMDD(evDay)
       : undefined;
 
