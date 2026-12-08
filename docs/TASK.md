@@ -1,43 +1,45 @@
-# TASK — Line Hours: CONFIRMED vs TENTATIVE incoming POs (view-only)
+# TASK — PR #20 add-on: "arrival unknown" rule + manual Arrival status override
 
-Base: main b5c8ca2 (#19 merged). Full owner request with real-title examples: `docs/PO_CONFIRMED_REQUEST.md`. Read ALL of it. It is the behavior spec; this file adds engineering constraints and decisions.
+Branch: feat/lh-po-confirmed (draft PR #20, unmerged). Builds on lib/poconfirm.ts, the lhPoStatus code in lib/prototype.ts, and the line_hours_items code in lib/db.ts (~line 730-850). Read those first.
 
-## Engineering
-1. **New pure module `lib/poconfirm.ts`** (no DOM, no Supabase):
-   - `normPo(s)`: lowercase, strip spaces/punctuation.
-   - `extractPoNumbers(title)`: handles "SF 834,712,871", ranges "SF 883-901" (every number in the range, inclusive; sanity cap e.g. range ≤ 200), and single numbers. Don't mistake times ("10 AM", "8am", "(ETA 6am )") or dates for PO numbers. Also return the leading brand token.
-   - `parseTitleTime(title)`: returns {h,m} or null. Handles every real title in the request ("- 9 AM", "- 11AM", "-10 AM", "8am", "(8AM)", "(ETA 6am )", "8 am", double spaces). "TBA" / "time tba" in any case → null.
-   - `matchEvent(item, events)`: read both `ship` and `po` on events. Only `inbound` / `ib_tent` events count. Match on the PO number. Brand only breaks ties: alias-aware (HS ↔ Heartbeat), compared case-insensitively by prefix. If there are several matches, take the LATEST event date.
-   - `poStatus(item, events, now)` → `{status: 'confirmed'|'confirmed_tba'|'tentative', event?, effectiveArrival: Date|null, dateMismatch?: string}`, per the request's STATUS RULES. Times are in America/Los_Angeles (reuse LH.laTime). Scrape/Current → confirmed. PO with no match → tentative.
-2. **Effective arrival feeds the schedule at render time.** Pass a view copy of the item with the effective date into the existing scheduling functions. Do NOT change lib/linehours.ts math and do NOT write anything to line_hours_items or events. The calendar-event code paths are read-only, and you read events from the state the app already loads.
-3. **Visual (desktop only):**
-   - Bars: on-floor stays solid. Confirmed incoming = solid at a lighter shade of the line color, plus a small ✓. Tentative incoming = dashed outline, light tint and a small "TENT" tag. It must stay visually distinct from the #19 focus fade and the unconfirmed stripe. Update the legend.
-   - Line cards and day columns: "L2 9.6h ✓ + 4.0h tent", with confirmed first. Floor/Scrape/Current count as confirmed.
-   - Incoming work-list rows get a status pill: "Confirmed · Wed 12/09 11:00" / "Confirmed · time TBA" / "Tentative". Add a link to the calendar event, which switches to the Calendar tab and opens that event using the existing open-event function, or "no calendar event". Add the "calendar says 12/04" mismatch note.
-   - The bar tooltip includes the status.
-4. **Tests** in `tests/poconfirm.test.ts`:
-   - every real title in the request (time parse + PO extraction)
-   - comma lists, ranges and TBA
-   - case/space/punctuation-insensitive match
-   - the HS 906 ↔ "Heartbeat 906 -10 AM" brand tie-break
-   - latest-event-wins
-   - the full status table, including confirmed_tba keeping the item's time and the mismatch flag
-   - Scrape/Current confirmed
-   - Add jsdom UI tests for the pill and the split totals.
-5. **Real-browser check (required):** extend scripts/verify-linehours-ui.mjs, which keeps all Supabase calls stubbed and never touches the real DB.
-   - Seed fixtures covering one confirmed+time, one confirmed TBA, one tentative, one with no event, and one brand-alias match.
-   - Launch with the installed Chrome: `executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'`, headless, 1440x900.
-   - You're non-interactive: NEVER background a command and then wait. Start the dev server with `&`, poll with curl in the foreground, run the script, then kill the server.
-   - Save docs/screens/po-status-*.png (calendar + work list).
+## Why (owner, Jared)
+"HS 906, we received it and I uploaded half of it, but now the other half is waiting, which is why I put it with unknown arrival." Right now an old inbound calendar event (Heartbeat 906, 12/04 10 AM) overrides the blank date he set on purpose, so the item shows CONFIRMED · Fri 12/4.
 
-## Constraints
-- No schema, no DB writes, no edits to calendar-event write paths. Other tabs keep behaving the same.
-- Branch `feat/lh-po-confirmed`. Commits end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Push, then open a **draft** PR to main with a plain-English body containing:
-  - what it does
-  - the matching rules
-  - a "Decisions a reasonable person could disagree with" section
-  - test results
-  - the screenshot list
-  - End the body with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
-- Never push main, merge or force-push. No .env or secrets.
-- `npm test` + `npm run build` must pass. Print the PR URL last.
+## Build
+1. **Rule fix (pure, in lib/poconfirm.ts poStatus):** if the item has NO date (arrival unknown), the calendar never confirms it and never gives it a date or time. Status = tentative, labeled "Arrival unknown". Hours count as tent. You may still show the matched event link, but no date-mismatch note.
+2. **Manual override:** new item field `po_status`: null = Auto (calendar, plus rule 1), 'confirmed', or 'tentative'.
+   - The manual value always beats the calendar AND rule 1.
+   - Manual confirmed: effective arrival = the item's own date/time. If there's no date, show "Confirmed · manual".
+   - Edit dialog: an "Arrival status" select with Auto (from calendar) / Confirmed / Tentative.
+   - Pill shows it's manual: "CONFIRMED · manual ✋" / "TENTATIVE · manual ✋", with a small one-click "↺ auto" button next to it that sets it back to null and saves.
+   - Bars and line-card split follow the overridden status.
+3. **Migration:** add `supabase/08_po_status.sql` (05 is already taken, so use the next free number). It must be idempotent:
+   `alter table public.line_hours_items add column if not exists po_status text check (po_status in ('confirmed','tentative'));` plus `notify pgrst, 'reload schema';`. The app NEVER runs it, and you must not run it either. Jared runs it in the SQL editor.
+4. **Works before the column exists (critical):**
+   - Loading: if rows have no po_status key, treat them as Auto.
+   - Saving (lib/db.ts upsert): include po_status. If Supabase errors because the column is missing (PGRST204 / "po_status" column not found / 42703), retry the same save once WITHOUT po_status, remember the column is missing for this session, and don't crash. Other field edits must still save.
+   - When the column is missing: the dialog shows the select disabled, with the hint "Run supabase/08_po_status.sql to enable". Detect missing as: the loaded rows lack the key, OR a save fails as above. If there are no rows, assume present.
+   - Unrelated edits must never null an existing po_status: carry the item's current value through every save path (edit dialog, reorder, inline edits, etc.).
+5. **Nit from main:** Scrape and Current rows must NOT show "no calendar event" under their Confirmed pill. Hide the link text for those types.
+
+## Tests (Vitest)
+- No-date item + inbound-with-time event → tentative / Arrival unknown, no effective date.
+- po_status 'confirmed' on an ib_tent match → confirmed (manual).
+- po_status 'tentative' on an inbound+time match → tentative (manual).
+- Missing column: the save retries without po_status and succeeds (mock sb). Rows lacking the key → Auto, and the control is disabled with the hint.
+- An unrelated edit preserves an existing po_status in the saved row.
+- Scrape row has no "no calendar event" text.
+Existing 200 tests stay green.
+
+## Browser check (required)
+Run `npm run build && npx next start -p 3001` in the FOREGROUND-safe way: start it, wait with a curl loop, run `node scripts/verify-linehours-ui.mjs`, then kill it. Extend that script (it stubs Supabase and must NEVER hit the real DB) with:
+- an undated item matching an inbound event, shown as tentative / Arrival unknown
+- one manual-override item, showing the ✋ pill and the dialog select
+Use installed Chrome (`/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`); never download Chromium. Save docs/screens/po-status-unknown.png and po-status-manual.png. Desktop only.
+
+## Hard rules
+- NEVER background a command and wait for it. Everything runs in the foreground.
+- No DB writes against real Supabase, no running SQL, no .env changes. lib/linehours.ts math is untouched. Calendar event code is read-only.
+- `npm test` and `npm run build` must pass.
+- Commit with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` and push feat/lh-po-confirmed. No main push, merge or force-push.
+- Append an "Arrival unknown + manual override" section to PR #20's body (`gh pr edit 20 --body-file`). The body must still end with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`.
