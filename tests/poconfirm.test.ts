@@ -14,6 +14,7 @@ function mkItem(over: Partial<LineHoursItem> & { id: string }): LineHoursItem {
     updatedAt: over.updatedAt ?? new Date(0).toISOString(),
     updatedBy: over.updatedBy,
     note: over.note,
+    po_status: over.po_status,
   };
 }
 
@@ -175,8 +176,8 @@ describe('poStatus — the full status table', () => {
     expect(result.dateMismatch).toBe('11/30');
   });
 
-  it('PO matched to an inbound event with a time is confirmed, overriding the item\'s own date', () => {
-    const item = mkItem({ id: 'p3', name: 'EA 916', date: null });
+  it('PO matched to an inbound event with a time is confirmed, overriding the item\'s own (mismatched) date', () => {
+    const item = mkItem({ id: 'p3', name: 'EA 916', date: laTime(2026, 11, 1, 7, 0).toISOString() });
     const events = [ev({ type: 'inbound', date: laTime(2026, 12, 4, 0, 0).toISOString(), ship: 'EA 916 - 11AM' })];
     const result = poStatus(item, events, now);
     expect(result.status).toBe('confirmed');
@@ -184,13 +185,16 @@ describe('poStatus — the full status table', () => {
     expect(result.effectiveArrival?.getTime()).toBe(laTime(2026, 12, 4, 11, 0).getTime());
   });
 
-  it('HS 906 / Heartbeat 906 10 AM: confirmed with no item date at all (from the live map)', () => {
+  it('arrival unknown: a no-date item is never confirmed by the calendar, even with a matching inbound+time event (HS 906 / Heartbeat 906 10 AM, from the live bug report)', () => {
     const item = mkItem({ id: 'p4', name: 'HS 906', date: null });
     const events = [ev({ type: 'inbound', date: laTime(2026, 12, 4, 0, 0).toISOString(), ship: 'Heartbeat 906 -10 AM' })];
     const result = poStatus(item, events, now);
-    expect(result.status).toBe('confirmed');
-    expect(result.effectiveArrival?.getTime()).toBe(laTime(2026, 12, 4, 10, 0).getTime());
+    expect(result.status).toBe('tentative');
+    expect(result.arrivalUnknown).toBe(true);
+    expect(result.effectiveArrival).toBeNull();
     expect(result.dateMismatch).toBeUndefined();
+    // The matched event is still surfaced (for the "calendar event" link), just never confirms.
+    expect(result.event).toBe(events[0]);
   });
 
   it('PO matched to an inbound event with no time is confirmed_tba, keeping the item\'s own time', () => {
@@ -204,14 +208,14 @@ describe('poStatus — the full status table', () => {
   });
 
   it('a "TBA" title on an inbound event is confirmed_tba too', () => {
-    const item = mkItem({ id: 'p6', name: 'EA 878', date: null });
+    const item = mkItem({ id: 'p6', name: 'EA 878', date: laTime(2026, 12, 1, 9, 0).toISOString() });
     const events = [ev({ type: 'inbound', date: laTime(2026, 12, 1, 0, 0).toISOString(), ship: 'EA 878 time TBA' })];
     const result = poStatus(item, events, now);
     expect(result.status).toBe('confirmed_tba');
   });
 
   it('reads a plain "YYYY-MM-DD" event date (the real calendar\'s format) as that LA day, not a UTC instant shifted a day back', () => {
-    const item = mkItem({ id: 'p8', name: 'EA 916', date: null });
+    const item = mkItem({ id: 'p8', name: 'EA 916', date: laTime(2026, 12, 4, 7, 0).toISOString() });
     const events: MatchableEvent[] = [{ type: 'inbound', date: '2026-12-04', ship: 'EA 916 - 11AM' }];
     const result = poStatus(item, events, now);
     expect(result.status).toBe('confirmed');
@@ -223,5 +227,40 @@ describe('poStatus — the full status table', () => {
     const events = [ev({ type: 'inbound', date: laTime(2026, 12, 4, 0, 0).toISOString(), ship: 'EA 916 - 11AM' })];
     const result = poStatus(item, events, now);
     expect(result.dateMismatch).toBe('12/04');
+  });
+});
+
+describe('poStatus — manual po_status override (always beats the calendar and the no-date rule)', () => {
+  const now = laTime(2026, 11, 1, 7, 0);
+
+  it('po_status "confirmed" on an ib_tent match is confirmed (manual), using the item\'s own date/time', () => {
+    const ownDate = laTime(2026, 11, 5, 9, 0);
+    const item = mkItem({ id: 'm1', name: 'SF 910', date: ownDate.toISOString(), po_status: 'confirmed' });
+    const events = [ev({ type: 'ib_tent', date: laTime(2026, 11, 30, 0, 0).toISOString(), ship: 'SF 910' })];
+    const result = poStatus(item, events, now);
+    expect(result.status).toBe('confirmed');
+    expect(result.manual).toBe(true);
+    expect(result.effectiveArrival?.getTime()).toBe(ownDate.getTime());
+    expect(result.event).toBe(events[0]);
+    // Manual overrides never surface a mismatch note — the item's own date is the point.
+    expect(result.dateMismatch).toBeUndefined();
+  });
+
+  it('po_status "tentative" on an inbound+time match is tentative (manual), ignoring the calendar time', () => {
+    const item = mkItem({ id: 'm2', name: 'EA 916', date: laTime(2026, 12, 4, 7, 0).toISOString(), po_status: 'tentative' });
+    const events = [ev({ type: 'inbound', date: laTime(2026, 12, 4, 0, 0).toISOString(), ship: 'EA 916 - 11AM' })];
+    const result = poStatus(item, events, now);
+    expect(result.status).toBe('tentative');
+    expect(result.manual).toBe(true);
+    expect(result.effectiveArrival).toBeNull();
+  });
+
+  it('po_status "confirmed" with no date at all still beats the no-date rule, but has no effective arrival', () => {
+    const item = mkItem({ id: 'm3', name: 'HS 906', date: null, po_status: 'confirmed' });
+    const events = [ev({ type: 'inbound', date: laTime(2026, 12, 4, 0, 0).toISOString(), ship: 'Heartbeat 906 -10 AM' })];
+    const result = poStatus(item, events, now);
+    expect(result.status).toBe('confirmed');
+    expect(result.manual).toBe(true);
+    expect(result.effectiveArrival).toBeNull();
   });
 });

@@ -128,6 +128,10 @@ let lhAvailable=false;      // false until loadLineHours() confirms the tables e
 let lhMonthRef=null;        // {year,month} shown on the Line Hours calendar; null = this month
 let lhEditingAs='';         // not persisted — just stamps updatedBy on this browser's edits
 let lhFocusId=null;         // id of the shipment focused on the calendar (null = none); keyed by item id so it survives re-renders
+// True once we've seen evidence supabase/08_po_status.sql hasn't been run yet (a loaded row
+// lacking the po_status key, or a save that had to retry without it) — disables the Arrival
+// status control in the edit dialog with a hint, rather than silently failing to save it.
+let lhPoStatusMissing=false;
 
 const $=s=>document.querySelector(s);
 const $$=s=>document.querySelectorAll(s);
@@ -1443,6 +1447,10 @@ async function loadLineHours(){
     lhItems=d.items;
     lhPeople=d.people;
     lhAvailable=true;
+    // supabase/08_po_status.sql not run yet: real rows simply lack the key (Supabase
+    // select('*') omits missing columns rather than erroring). An empty work list tells us
+    // nothing, so leave the previous verdict (default: assume present) alone in that case.
+    if(lhItems.length>0)lhPoStatusMissing=lhItems.every(it=>!('po_status' in it));
     if(!lhPeople.includes(lhEditingAs))lhEditingAs=lhPeople[0]||'';
     // Days off live in their own table; if it's missing (or the db layer is an older stub) the
     // calendar just runs with no blackouts.
@@ -1463,7 +1471,14 @@ function lhTouch(it){
 }
 function lhSaveItem(it){
   const idx=lhItems.indexOf(it);
-  void db.upsertLineHoursItem(it, idx<0?lhItems.length:idx);
+  void db.upsertLineHoursItem(it, idx<0?lhItems.length:idx).then(()=>{
+    // The save may have had to silently retry without po_status (column not migrated yet) —
+    // pick that signal up so the dialog disables the control even without a reload.
+    if(typeof db.isPoStatusColumnMissing==='function'&&db.isPoStatusColumnMissing()&&!lhPoStatusMissing){
+      lhPoStatusMissing=true;
+      renderLineHoursItems();
+    }
+  });
 }
 // ===== CONFIRMED vs TENTATIVE incoming POs (view-only; see lib/poconfirm.ts) =====
 // Source of truth is the main calendar's `events` (already-loaded state, read-only here).
@@ -1506,20 +1521,25 @@ function lhPoPillHtml(it,now){
   if(it.type==='Current')return '';
   const res=lhPoStatus(it,now);
   let main,extra='';
-  if(res.status==='confirmed'){
+  if(res.arrivalUnknown){
+    main='<span class="lh-pill lh-pill-tent">Arrival unknown</span>';
+  }else if(res.status==='confirmed'){
     main='<span class="lh-pill lh-pill-conf">Confirmed</span>';
-    if(res.event&&res.effectiveArrival)extra=' · '+escH(lhFmtDateShort(res.effectiveArrival));
+    if(res.effectiveArrival)extra=' · '+escH(lhFmtDateShort(res.effectiveArrival));
   }else if(res.status==='confirmed_tba'){
     main='<span class="lh-pill lh-pill-conf">Confirmed</span>';
     extra=' · time TBA';
   }else{
     main='<span class="lh-pill lh-pill-tent">Tentative</span>';
   }
-  const link=res.event
+  if(res.manual)extra+=' <span class="lh-pill-manual">· manual ✋</span>';
+  // Scrape/Current never need a calendar match — don't tell the user one's "missing".
+  const link=it.type==='Scrape'?'':(res.event
     ?`<button type="button" class="lh-pill-link" data-lh-openev="${res.event.id}">calendar event</button>`
-    :'<span class="lh-pill-noev">no calendar event</span>';
+    :'<span class="lh-pill-noev">no calendar event</span>');
   const mismatch=res.dateMismatch?` <span class="lh-pill-mismatch">calendar says ${escH(res.dateMismatch)}</span>`:'';
-  return `<div class="lh-pill-row">${main}${extra} ${link}${mismatch}</div>`;
+  const revert=res.manual?` <button type="button" class="lh-pill-auto" data-lh-poauto="${escH(String(it.id))}" title="Back to automatic (calendar-based) status">↺ auto</button>`:'';
+  return `<div class="lh-pill-row">${main}${extra} ${link}${mismatch}${revert}</div>`;
 }
 function renderLineHoursShell(){
   const missingEl=$('#lhMissing'), bodyEl=$('#lhBody');
@@ -1568,6 +1588,7 @@ function renderLineHoursItems(){
       <td class="lhw-main">
         <div class="lhw-top"><input data-lh-field="name" value="${escH(it.name)}" class="lhw-name" placeholder="PO #, scrape, ARC…">
           <select data-lh-field="type" class="lhw-type">${typeOpts(it.type)}</select>
+          ${it.type==='PO'?`<select data-lh-field="po_status" class="lhw-postatus" ${lhPoStatusMissing?'disabled title="Run supabase/08_po_status.sql to enable"':'title="Arrival status: Auto follows the main calendar"'}><option value="auto"${!it.po_status?' selected':''}>Arrival: Auto</option><option value="confirmed"${it.po_status==='confirmed'?' selected':''}>Arrival: Confirmed</option><option value="tentative"${it.po_status==='tentative'?' selected':''}>Arrival: Tentative</option></select>`:''}
           <label class="lhw-star" title="Priority: jump ahead of non-priority items ready at the same moment"><input type="checkbox" data-lh-field="priority" ${it.priority?'checked':''}><span>★</span></label></div>
         <input data-lh-field="note" value="${escH(it.note||'')}" class="lhw-note" placeholder="Add a note…" title="${escH(it.note||'')}">
         <div class="lhw-upd">${upd}${stale?'<span class="lh-stale-mark">⚠ stale</span>':''}</div>
@@ -1996,10 +2017,16 @@ function lhSyncModalType(){
   const type=$('#lhfType').value;
   $('#lhfDateWrap').style.display=type==='Current'?'none':'';
   $('#lhfDateLbl').textContent=type==='Scrape'?'Verify / upload starts':'Arrival date & time';
+  $('#lhfPoStatusWrap').style.display=type==='PO'?'':'none';
   const unk=$('#lhfUnknown').checked;
   $('#lhfDate').disabled=unk;
   const dt=LH.fromLAInputValue($('#lhfDate').value);
   $('#lhfWorkable').textContent=type==='Current'?'':unk?'Arrival unknown: kept off the calendar until you enter a date.':(dt?`Workable ${lhFmtDate(LH.readyTime({type,date:dt.toISOString()},getNow()))} (${type==='PO'?'5h receive + 2h verify/upload + 1h pick':'2h verify/upload + 1h pick'}, working time)`:'Pick a date and time');
+}
+function lhSyncPoStatusField(it){
+  $('#lhfPoStatus').value=it&&it.po_status?it.po_status:'auto';
+  $('#lhfPoStatus').disabled=lhPoStatusMissing;
+  $('#lhfPoStatusHint').style.display=lhPoStatusMissing?'':'none';
 }
 function lhOpenModal(it,prefill){
   lhEditId=it?String(it.id):null;
@@ -2023,6 +2050,7 @@ function lhOpenModal(it,prefill){
   }
   $('#lhfUpdated').innerHTML=upd;
   $('#lhfDelete').style.display=it?'':'none';
+  lhSyncPoStatusField(it);
   lhSyncModalType();
   $('#lhItemOverlay').classList.add('on');
 }
@@ -2036,13 +2064,19 @@ function lhSaveModal(){
   if(type!=='Current'&&!unknown&&!dt){alert((type==='PO'?'Enter the arrival date and time':'Enter when verify/upload starts')+', or tick "Arrival unknown".');return;}
   const hours={},done={};
   [1,2,3,4].forEach(l=>{const v=parseFloat($('#lhfH'+l).value);if(!isNaN(v)&&v>0)hours[l]=v;if($('#lhfD'+l).checked)done[l]=true;});
+  // The Arrival status select only applies to POs, and is read-only (so never applied) while
+  // supabase/08_po_status.sql hasn't been run — either way, an existing override must survive
+  // untouched rather than getting nulled out by an unrelated edit.
+  const poStatusSel=$('#lhfPoStatus').value;
+  const applyPoStatus=type==='PO'&&!lhPoStatusMissing;
   const it=lhEditId?lhItems.find(x=>String(x.id)===lhEditId):null;
   if(it){
     it.name=name;it.type=type;it.date=dt?dt.toISOString():null;it.hours=hours;it.done=done;
     it.priority=$('#lhfPri').checked;it.note=$('#lhfNote').value;
+    if(applyPoStatus)it.po_status=poStatusSel==='auto'?null:poStatusSel;
     lhTouch(it);lhSaveItem(it);
   }else{
-    const n={id:'lh'+Date.now(),name,type,date:dt?dt.toISOString():null,hours,priority:$('#lhfPri').checked,done:{},updatedAt:getNow().toISOString(),updatedBy:lhEditingAs||undefined,note:$('#lhfNote').value};
+    const n={id:'lh'+Date.now(),name,type,date:dt?dt.toISOString():null,hours,priority:$('#lhfPri').checked,done:{},updatedAt:getNow().toISOString(),updatedBy:lhEditingAs||undefined,note:$('#lhfNote').value,po_status:applyPoStatus&&poStatusSel!=='auto'?poStatusSel:null};
     lhItems.push(n);
     void db.upsertLineHoursItem(n, lhItems.length-1);
   }
@@ -2187,6 +2221,7 @@ $('#lhItemsTbl')?.addEventListener('change',e=>{
     const f=fieldInput.dataset.lhField;
     if(f==='priority')it.priority=fieldInput.checked;
     else if(f==='date'){const d=LH.fromLAInputValue(fieldInput.value);it.date=d?d.toISOString():null;}
+    else if(f==='po_status'){if(lhPoStatusMissing)return;it.po_status=fieldInput.value==='auto'?null:fieldInput.value;}
     else it[f]=fieldInput.value;
     lhTouch(it);lhSaveItem(it);renderLineHoursItems();renderLineHoursCalendar();
     return;
@@ -2230,6 +2265,12 @@ $('#lhItemsTbl')?.addEventListener('click',e=>{
     lhItems=lhItems.filter(x=>String(x.id)!==id);
     void db.deleteLineHoursItem(id);
     renderLineHoursItems();renderLineHoursCalendar();
+    return;
+  }
+  const poauto=e.target.closest('[data-lh-poauto]');
+  if(poauto){
+    const it=lhItems.find(x=>String(x.id)===poauto.dataset.lhPoauto);
+    if(it){it.po_status=null;lhTouch(it);lhSaveItem(it);renderLineHoursItems();renderLineHoursCalendar();}
     return;
   }
   const add=e.target.closest('#lhAddItemBtn');

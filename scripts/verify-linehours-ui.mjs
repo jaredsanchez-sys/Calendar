@@ -26,27 +26,31 @@ const now = new Date('2026-11-15T12:00:00.000Z'); // Sunday, before any shift op
 
 const items = [
   // Two shipments queued back-to-back on line 1 -> one merged bar split into per-shipment slices.
-  { id: 'itA', name: 'Alpha Shipment', type: 'Current', date: null, l1: 4, l2: 0, l3: 0, l4: 0, priority: false, done_l1: false, done_l2: false, done_l3: false, done_l4: false, updated_by: 'Jared', updated_at: now.toISOString(), note: null, sort_order: 0 },
-  { id: 'itB', name: 'Beta Shipment', type: 'Current', date: null, l1: 3, l2: 0, l3: 0, l4: 0, priority: false, done_l1: false, done_l2: false, done_l3: false, done_l4: false, updated_by: 'Jared', updated_at: now.toISOString(), note: null, sort_order: 1 },
+  { id: 'itA', name: 'Alpha Shipment', type: 'Current', date: null, l1: 4, l2: 0, l3: 0, l4: 0, priority: false, done_l1: false, done_l2: false, done_l3: false, done_l4: false, updated_by: 'Jared', updated_at: now.toISOString(), note: null, sort_order: 0, po_status: null },
+  { id: 'itB', name: 'Beta Shipment', type: 'Current', date: null, l1: 3, l2: 0, l3: 0, l4: 0, priority: false, done_l1: false, done_l2: false, done_l3: false, done_l4: false, updated_by: 'Jared', updated_at: now.toISOString(), note: null, sort_order: 1, po_status: null },
   // A single-shipment bar on a different line.
-  { id: 'itC', name: 'Gamma Shipment', type: 'Current', date: null, l1: 0, l2: 1, l3: 0, l4: 0, priority: false, done_l1: false, done_l2: false, done_l3: false, done_l4: false, updated_by: 'Jared', updated_at: now.toISOString(), note: null, sort_order: 2 },
+  { id: 'itC', name: 'Gamma Shipment', type: 'Current', date: null, l1: 0, l2: 1, l3: 0, l4: 0, priority: false, done_l1: false, done_l2: false, done_l3: false, done_l4: false, updated_by: 'Jared', updated_at: now.toISOString(), note: null, sort_order: 2, po_status: null },
   // A narrow slice (<0.3h) that stays alone in its bar — exercises the min-visible-width floor.
-  { id: 'itD', name: 'Delta Sliver', type: 'Current', date: null, l1: 0, l2: 0, l3: 0.15, l4: 0, priority: false, done_l1: false, done_l2: false, done_l3: false, done_l4: false, updated_by: 'Jared', updated_at: now.toISOString(), note: null, sort_order: 3 },
+  { id: 'itD', name: 'Delta Sliver', type: 'Current', date: null, l1: 0, l2: 0, l3: 0.15, l4: 0, priority: false, done_l1: false, done_l2: false, done_l3: false, done_l4: false, updated_by: 'Jared', updated_at: now.toISOString(), note: null, sort_order: 3, po_status: null },
   // EA 919: spans several days across two lines in parallel (25h on line 2, 20h on line 4).
-  { id: 'itE', name: 'EA 919', type: 'Current', date: null, l1: 0, l2: 25, l3: 0, l4: 20, priority: true, done_l1: false, done_l2: false, done_l3: false, done_l4: false, updated_by: 'Jared', updated_at: now.toISOString(), note: null, sort_order: 4 },
+  { id: 'itE', name: 'EA 919', type: 'Current', date: null, l1: 0, l2: 25, l3: 0, l4: 20, priority: true, done_l1: false, done_l2: false, done_l3: false, done_l4: false, updated_by: 'Jared', updated_at: now.toISOString(), note: null, sort_order: 4, po_status: null },
   // An incoming (not-yet-on-floor) shipment, to exercise the focused-incoming hatch.
-  { id: 'itF', name: 'Foxtrot PO', type: 'PO', date: '2026-11-17T16:00:00.000Z', l1: 2, l2: 0, l3: 0, l4: 0, priority: false, done_l1: false, done_l2: false, done_l3: false, done_l4: false, updated_by: 'Jared', updated_at: now.toISOString(), note: null, sort_order: 5 },
+  { id: 'itF', name: 'Foxtrot PO', type: 'PO', date: '2026-11-17T16:00:00.000Z', l1: 2, l2: 0, l3: 0, l4: 0, priority: false, done_l1: false, done_l2: false, done_l3: false, done_l4: false, updated_by: 'Jared', updated_at: now.toISOString(), note: null, sort_order: 5, po_status: null },
   // ----- CONFIRMED vs TENTATIVE incoming POs (see lib/poconfirm.ts) — all on line 4 -----
-  // Confirmed, with a time: matches the "EA 916" inbound event below exactly.
-  { id: 'itG', name: 'EA 916', type: 'PO', date: null, l1: 0, l2: 0, l3: 0, l4: 2, priority: false, done_l1: false, done_l2: false, done_l3: false, done_l4: false, updated_by: 'Jared', updated_at: now.toISOString(), note: null, sort_order: 6 },
+  // Confirmed, with a time: matches the "EA 916" inbound event below exactly (own date must be
+  // set to something — a no-date item is never auto-confirmed, see itK below).
+  { id: 'itG', name: 'EA 916', type: 'PO', date: '2026-11-18T19:00:00.000Z', l1: 0, l2: 0, l3: 0, l4: 2, priority: false, done_l1: false, done_l2: false, done_l3: false, done_l4: false, updated_by: 'Jared', updated_at: now.toISOString(), note: null, sort_order: 6, po_status: null },
   // Confirmed, but the matched inbound event's title says "TBA" -> keeps its own (unknown) time.
-  { id: 'itH', name: 'EA 878', type: 'PO', date: '2026-11-20T15:00:00.000Z', l1: 0, l2: 0, l3: 0, l4: 2, priority: false, done_l1: false, done_l2: false, done_l3: false, done_l4: false, updated_by: 'Jared', updated_at: now.toISOString(), note: null, sort_order: 7 },
+  { id: 'itH', name: 'EA 878', type: 'PO', date: '2026-11-20T15:00:00.000Z', l1: 0, l2: 0, l3: 0, l4: 2, priority: false, done_l1: false, done_l2: false, done_l3: false, done_l4: false, updated_by: 'Jared', updated_at: now.toISOString(), note: null, sort_order: 7, po_status: null },
   // Tentative: matched to an ib_tent (Inbound Tentative) event, not a scheduled inbound.
-  { id: 'itI', name: 'SF 910', type: 'PO', date: '2026-11-21T15:00:00.000Z', l1: 0, l2: 0, l3: 0, l4: 2, priority: false, done_l1: false, done_l2: false, done_l3: false, done_l4: false, updated_by: 'Jared', updated_at: now.toISOString(), note: null, sort_order: 8 },
+  { id: 'itI', name: 'SF 910', type: 'PO', date: '2026-11-21T15:00:00.000Z', l1: 0, l2: 0, l3: 0, l4: 2, priority: false, done_l1: false, done_l2: false, done_l3: false, done_l4: false, updated_by: 'Jared', updated_at: now.toISOString(), note: null, sort_order: 8, po_status: null },
   // Tentative: no calendar event matches this PO number at all.
-  { id: 'itJ', name: 'EA 999', type: 'PO', date: '2026-11-22T15:00:00.000Z', l1: 0, l2: 0, l3: 0, l4: 2, priority: false, done_l1: false, done_l2: false, done_l3: false, done_l4: false, updated_by: 'Jared', updated_at: now.toISOString(), note: null, sort_order: 9 },
-  // Confirmed via the HS <-> Heartbeat brand alias (same live-data case from the request doc).
-  { id: 'itK', name: 'HS 906', type: 'PO', date: null, l1: 0, l2: 0, l3: 0, l4: 2, priority: false, done_l1: false, done_l2: false, done_l3: false, done_l4: false, updated_by: 'Jared', updated_at: now.toISOString(), note: null, sort_order: 10 },
+  { id: 'itJ', name: 'EA 999', type: 'PO', date: '2026-11-22T15:00:00.000Z', l1: 0, l2: 0, l3: 0, l4: 2, priority: false, done_l1: false, done_l2: false, done_l3: false, done_l4: false, updated_by: 'Jared', updated_at: now.toISOString(), note: null, sort_order: 9, po_status: null },
+  // Arrival unknown: no date at all, even though it matches the Heartbeat 906 inbound event below
+  // (the HS 906 / Heartbeat 906 live bug — a no-date item must never be auto-confirmed).
+  { id: 'itK', name: 'HS 906', type: 'PO', date: null, l1: 0, l2: 0, l3: 0, l4: 2, priority: false, done_l1: false, done_l2: false, done_l3: false, done_l4: false, updated_by: 'Jared', updated_at: now.toISOString(), note: null, sort_order: 10, po_status: null },
+  // Manual override: po_status:'confirmed' beats both the calendar and the no-date rule.
+  { id: 'itL', name: 'SF 920', type: 'PO', date: '2026-11-19T15:00:00.000Z', l1: 0, l2: 0, l3: 0, l4: 1.5, priority: false, done_l1: false, done_l2: false, done_l3: false, done_l4: false, updated_by: 'Jared', updated_at: now.toISOString(), note: null, sort_order: 11, po_status: 'confirmed' },
 ];
 const people = [{ name: 'Jared', sort_order: 0 }];
 const events = [
@@ -284,7 +288,31 @@ async function run() {
     console.log(`desktop: itI (SF 910, matched to an ib_tent event -> tentative) pill = "${(await pillRow('itI').innerText()).trim()}"`);
     console.log(`desktop: itJ (EA 999, no calendar event at all -> tentative) pill = "${(await pillRow('itJ').innerText()).trim()}"`);
     console.log(`desktop: itK (HS 906, brand-alias match -> Heartbeat 906 inbound) pill = "${(await pillRow('itK').innerText()).trim()}"`);
+    console.log(`desktop: itL (SF 920, manual po_status:'confirmed' override) pill = "${(await pillRow('itL').innerText()).trim()}"`);
     await shot(page, 'po-status-worklist.png');
+
+    // itK: a no-date item matched to an inbound+time event must stay Arrival unknown, never
+    // get auto-confirmed off the calendar's time (the HS 906 / Heartbeat 906 bug this rule fixes).
+    await withRerenderRetry(() => pillRow('itK').scrollIntoViewIfNeeded());
+    console.log(`desktop: itK pill shows "Arrival unknown" = ${/arrival unknown/i.test(await pillRow('itK').innerText())}`);
+    console.log(`desktop: itK has no effective date/mismatch text (12/04) = ${!(await pillRow('itK').innerText()).includes('12/04')}`);
+    await shot(page, 'po-status-unknown.png');
+
+    // itL: manual override shows the "· manual ✋" badge and an "↺ auto" revert button on the pill,
+    // and the edit dialog's Arrival status select reflects it (enabled, since the column is present
+    // in this fixture — po_status comes back on every row).
+    await withRerenderRetry(() => pillRow('itL').scrollIntoViewIfNeeded());
+    console.log(`desktop: itL pill shows manual badge = ${(await pillRow('itL').innerText()).includes('manual')}`);
+    console.log(`desktop: itL pill has an ↺ auto revert button = ${await pillRow('itL').locator('[data-lh-poauto]').count() > 0}`);
+    const itLBar = page.locator('#lhCalendar [data-lh-sole="itL"]').first();
+    await withRerenderRetry(() => itLBar.scrollIntoViewIfNeeded());
+    await itLBar.click();
+    await page.waitForTimeout(150);
+    await page.locator('#lhPop [data-lh-edit="itL"]').click();
+    await page.waitForTimeout(150);
+    console.log(`desktop: itL edit dialog Arrival status select value = "${await page.locator('#lhfPoStatus').inputValue()}", disabled = ${await page.locator('#lhfPoStatus').isDisabled()}`);
+    await shot(page, 'po-status-manual.png');
+    await page.locator('#lhfCancel').click();
 
     // Clicking a confirmed pill's "calendar event" link switches to the Calendar tab and opens
     // the matched event, read-only (Cancel closes it with no write).
