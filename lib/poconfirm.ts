@@ -169,7 +169,7 @@ function fmtMMDD(p: { month: number; day: number }): string {
 }
 
 export function poStatus(
-  item: Pick<LineHoursItem, 'name' | 'type' | 'date' | 'po_status' | 'updatedBy'>,
+  item: Pick<LineHoursItem, 'name' | 'type' | 'date' | 'po_status'>,
   events: MatchableEvent[],
   _now: Date
 ): PoStatusResult {
@@ -205,11 +205,8 @@ export function poStatus(
 
   const evDay = dayPartsOf(ev.date);
   const itemDay = laParts(new Date(item.date));
-  // Once the calendar has written the item's date (updatedBy === 'Calendar'), the two stay in
-  // sync by construction — only flag a mismatch when a human edited the item by hand afterward.
   const dateMismatch =
-    item.updatedBy !== 'Calendar' &&
-    (itemDay.year !== evDay.year || itemDay.month !== evDay.month || itemDay.day !== evDay.day)
+    itemDay.year !== evDay.year || itemDay.month !== evDay.month || itemDay.day !== evDay.day
       ? fmtMMDD(evDay)
       : undefined;
 

@@ -377,17 +377,17 @@ async function run() {
     await page.click('#evSave');
     await page.waitForTimeout(150);
 
-    const itemWrite = writeLog.find((w) => w.body && w.body.id === 'itG');
-    assertTrue(!!itemWrite, 'a line_hours_items upsert was captured for itG after editing event 701\'s date');
+    const noFullUpsertForm = writeLog.every((w) => w.method !== 'POST');
+    assertTrue(noFullUpsertForm, 'no full-row upsert (POST) to line_hours_items occurred during the edit-form write-through');
+    const itemWrite = writeLog.find((w) => w.url.includes('id=eq.itG'));
+    assertTrue(!!itemWrite, 'a line_hours_items PATCH was captured for itG after editing event 701\'s date');
     if (itemWrite) {
-      const origG = items.find((it) => it.id === 'itG');
-      const changedKeys = Object.keys(itemWrite.body)
-        .filter((k) => JSON.stringify(itemWrite.body[k]) !== JSON.stringify(origG[k]))
-        .sort();
-      console.log(`event-date-sync: itG upsert changed keys = ${JSON.stringify(changedKeys)}`);
+      const bodyKeys = Object.keys(itemWrite.body).sort();
+      console.log(`event-date-sync: itG write method=${itemWrite.method} body keys = ${JSON.stringify(bodyKeys)}`);
+      assertTrue(itemWrite.method === 'PATCH', `itG write used PATCH, the date-only path (got "${itemWrite.method}")`);
       assertTrue(
-        JSON.stringify(changedKeys) === JSON.stringify(['date', 'updated_at', 'updated_by']),
-        'itG upsert body changed ONLY date, updated_at and updated_by',
+        JSON.stringify(bodyKeys) === JSON.stringify(['date', 'updated_at', 'updated_by']),
+        'itG write body keys are EXACTLY date, updated_at and updated_by',
       );
       assertTrue(itemWrite.body.updated_by === 'Calendar', `itG updated_by is "Calendar" (got "${itemWrite.body.updated_by}")`);
       assertTrue(itemWrite.body.updated_at === now.toISOString(), `itG updated_at bumped to now (got "${itemWrite.body.updated_at}")`);
@@ -415,8 +415,18 @@ async function run() {
     try {
       await page.locator('#calGrid .ev[data-ev="703"]').first().dragTo(page.locator('.cell[data-date="2026-11-23"]').first());
       await page.waitForTimeout(150);
-      const dragWrite = writeLog.find((w) => w.body && w.body.id === 'itI');
-      console.log(`event-date-sync: drag/drop of event 703 (SF 910, ib_tent) -> line_hours_items write captured for itI = ${!!dragWrite}${dragWrite ? `, date=${dragWrite.body.date}, updated_by=${dragWrite.body.updated_by}` : ''}`);
+      const noFullUpsertDrag = writeLog.every((w) => w.method !== 'POST');
+      assertTrue(noFullUpsertDrag, 'no full-row upsert (POST) to line_hours_items occurred during the drag/drop write-through');
+      const dragWrite = writeLog.find((w) => w.url.includes('id=eq.itI'));
+      console.log(`event-date-sync: drag/drop of event 703 (SF 910, ib_tent) -> line_hours_items write captured for itI = ${!!dragWrite}${dragWrite ? `, method=${dragWrite.method}, date=${dragWrite.body.date}, updated_by=${dragWrite.body.updated_by}` : ''}`);
+      if (dragWrite) {
+        const dragBodyKeys = Object.keys(dragWrite.body).sort();
+        assertTrue(dragWrite.method === 'PATCH', `itI drag write used PATCH, the date-only path (got "${dragWrite.method}")`);
+        assertTrue(
+          JSON.stringify(dragBodyKeys) === JSON.stringify(['date', 'updated_at', 'updated_by']),
+          'itI drag write body keys are EXACTLY date, updated_at and updated_by',
+        );
+      }
     } catch (e) {
       console.log(`event-date-sync: drag/drop attempt not conclusive in this browser (${e.message}) — covered by the jsdom unit test instead`);
     }

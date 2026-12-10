@@ -1501,7 +1501,7 @@ async function lhHandleEventDateWriteThrough(before,after){
     item.date=date;
     item.updatedBy='Calendar';
     item.updatedAt=getNow().toISOString();
-    lhSaveItem(item);
+    void db.updateLineHoursItemDate(item.id,item.date,item.updatedBy,item.updatedAt);
   });
   showToast(`Updated Line Hours: ${updates.map(u=>u.item.name).join(', ')}`);
   renderLineHoursItems();renderLineHoursCalendar();
