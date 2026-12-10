@@ -228,6 +228,18 @@ describe('poStatus — the full status table', () => {
     const result = poStatus(item, events, now);
     expect(result.dateMismatch).toBe('12/04');
   });
+
+  it('suppresses the mismatch when the item\'s date was itself last written by the calendar (dates stay in sync by construction)', () => {
+    const item = mkItem({
+      id: 'p9',
+      name: 'EA 916',
+      date: laTime(2026, 11, 1, 7, 0).toISOString(),
+      updatedBy: 'Calendar',
+    });
+    const events = [ev({ type: 'inbound', date: laTime(2026, 12, 4, 0, 0).toISOString(), ship: 'EA 916 - 11AM' })];
+    const result = poStatus(item, events, now);
+    expect(result.dateMismatch).toBeUndefined();
+  });
 });
 
 describe('poStatus — manual po_status override (always beats the calendar and the no-date rule)', () => {

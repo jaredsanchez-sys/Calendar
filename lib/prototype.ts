@@ -3,6 +3,7 @@ import * as db from './db';
 import * as tpole from './tentpole';
 import * as LH from './linehours';
 import * as LHPO from './poconfirm';
+import { planDateWriteThrough } from './eventsync';
 import { SCHEDULE as LH_SCHEDULE } from './schedule';
 import type { PrototypeState } from './db';
 
@@ -352,7 +353,13 @@ $('#calGrid').addEventListener('drop',e=>{
   const cell=e.target.closest('.cell');if(!cell)return;
   e.preventDefault();
   const ev=events.find(x=>x.id===dragEvId);
-  if(ev&&cell.dataset.date&&ev.date!==cell.dataset.date){ev.date=cell.dataset.date;void db.upsertEvent(ev);renderAll();}
+  if(ev&&cell.dataset.date&&ev.date!==cell.dataset.date){
+    const beforeEv={type:ev.type,date:ev.date,ship:ev.ship,po:ev.po};
+    ev.date=cell.dataset.date;
+    void db.upsertEvent(ev);
+    void lhHandleEventDateWriteThrough(beforeEv,ev);
+    renderAll();
+  }
   dragEvId=null;
 });
 
@@ -730,11 +737,13 @@ $('#evSave').onclick=()=>{
   if(linkedName)data.linkedFrom=linkedName;
   if(editingEvId){
     const ev=events.find(e=>e.id===editingEvId);
+    const beforeEv={type:ev.type,date:ev.date,ship:ev.ship,po:ev.po};
     Object.assign(ev,data);
     // If this was the auto bid marker and the user edited it, they're claiming it as a real
     // event — detach it so the auto-logic stops managing (and stops clearing) it.
     delete ev._bid;
     void db.upsertEvent(ev);
+    void lhHandleEventDateWriteThrough(beforeEv,ev);
   }
   else{data.id=Date.now();events.push(data);void db.upsertEvent(data);}
   // Sync shipped state from the truck onto its assigned completed ARC records:
@@ -1480,6 +1489,23 @@ function lhSaveItem(it){
     }
   });
 }
+// Calendar PO event date/type write-through -> Line Hours incoming date. User edits only (see
+// call sites in the event save handler and calendar drag/drop) — never wired into automatic or
+// bulk event paths. Pure matching/date math lives in lib/eventsync.ts; this just applies the plan.
+async function lhHandleEventDateWriteThrough(before,after){
+  if(!lhAvailable)await loadLineHours();
+  if(!lhAvailable)return;
+  const updates=planDateWriteThrough(before,after,lhItems,getNow());
+  if(!updates.length)return;
+  updates.forEach(({item,date})=>{
+    item.date=date;
+    item.updatedBy='Calendar';
+    item.updatedAt=getNow().toISOString();
+    lhSaveItem(item);
+  });
+  showToast(`Updated Line Hours: ${updates.map(u=>u.item.name).join(', ')}`);
+  renderLineHoursItems();renderLineHoursCalendar();
+}
 // ===== CONFIRMED vs TENTATIVE incoming POs (view-only; see lib/poconfirm.ts) =====
 // Source of truth is the main calendar's `events` (already-loaded state, read-only here).
 // Nothing here ever writes to line_hours_items or events — effective arrival is a per-render
@@ -1573,7 +1599,9 @@ function renderLineHoursItems(){
       const dateVal=it.date?LH.toLAInputValue(new Date(it.date)):'';
       const ready=unknown?'<span class="lh-unk">Arrival unknown · not on calendar</span>'
         :`<span class="lhw-ready">Workable <b>${escH(lhFmtDate(LH.readyTime(vIt,now)))}</b></span>`;
-      when=`<input type="datetime-local" data-lh-field="date" value="${dateVal}" class="lh-dt" title="${it.type==='Scrape'?'Verify / upload starts':'Arrival date & time'}">
+      // "Incoming" next to the date input, so it doesn't get mistaken for "Workable" (arrival + working hours) below it.
+      const incLabel=it.type!=='Scrape'?'<span class="lhw-inc-label">Incoming</span>':'';
+      when=`${incLabel}<input type="datetime-local" data-lh-field="date" value="${dateVal}" class="lh-dt" title="${it.type==='Scrape'?'Verify / upload starts':'Incoming date & time'}">
         <div class="lhw-when2">${ready}<label class="lh-unk-l" title="Waiting on the vendor for a date. Keeps it off the calendar until a date is entered."><input type="checkbox" data-lh-unknown ${unknown?'checked':''}>Unknown</label></div>
         ${lhPoPillHtml(it,now)}`;
     }
@@ -2016,7 +2044,7 @@ let lhEditId=null;
 function lhSyncModalType(){
   const type=$('#lhfType').value;
   $('#lhfDateWrap').style.display=type==='Current'?'none':'';
-  $('#lhfDateLbl').textContent=type==='Scrape'?'Verify / upload starts':'Arrival date & time';
+  $('#lhfDateLbl').textContent=type==='Scrape'?'Verify / upload starts':'Incoming date & time';
   $('#lhfPoStatusWrap').style.display=type==='PO'?'':'none';
   const unk=$('#lhfUnknown').checked;
   $('#lhfDate').disabled=unk;
@@ -2348,6 +2376,22 @@ function showSaveFailed(err){
 }
 if(typeof window!=='undefined'){
   window.addEventListener('arc-ops-save-failed',(ev)=>showSaveFailed(ev.detail));
+}
+// Transient toast (distinct from the persistent showSaveFailed banner above) — used by the
+// calendar -> Line Hours date write-through to confirm which items changed.
+let toastTimer=null;
+function showToast(msg){
+  let el=document.getElementById('dbToast');
+  if(!el){
+    el=document.createElement('div');
+    el.id='dbToast';
+    el.style.cssText='position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:99998;background:#111827;color:#fff;padding:9px 16px;border-radius:8px;font:500 13px -apple-system,Segoe UI,Roboto,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.25)';
+    document.body.appendChild(el);
+  }
+  el.textContent=msg;
+  el.style.display='';
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>{ if(el)el.style.display='none'; },4000);
 }
 async function loadPersisted(){
   try{

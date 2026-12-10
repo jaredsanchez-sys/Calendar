@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { PROTOTYPE_BODY_HTML } from '../lib/prototype-body';
+import { laTime } from '../lib/linehours';
 
 // End-to-end-ish coverage for the Line Hours tab UI, same harness style as
 // prototype-app.test.ts: boots the real prototype into jsdom with ../lib/db
@@ -944,5 +945,129 @@ describe('Line Hours tab — CONFIRMED vs TENTATIVE incoming POs (see lib/poconf
     const sel = $('tr.lhrow[data-id="poInlineNoCol"] [data-lh-field="po_status"]') as HTMLSelectElement;
     expect(sel.disabled).toBe(true);
     expect(sel.title).toContain('supabase/08_po_status.sql');
+  });
+});
+
+describe('calendar PO event date write-through to Line Hours incoming date (see lib/eventsync.ts)', () => {
+  function mkPoItem(over: Record<string, unknown> & { id: string; name: string }) {
+    return {
+      type: 'PO',
+      date: null,
+      hours: { 1: 1 },
+      priority: false,
+      done: {},
+      updatedAt: '2026-11-15T12:00:00.000Z',
+      updatedBy: 'Jared',
+      note: '',
+      ...over,
+    };
+  }
+
+  it('editing an inbound event\'s date through the form writes the new date through to its matching Line Hours item, touching only date/updated_by/updated_at', async () => {
+    baseDbState.events = [
+      { id: 701, type: 'inbound', date: '2026-11-18', ship: 'EA 916 - 11AM', po: '', l1: 0, l2: 0, l3: 0 },
+    ];
+    lineHoursResult = () =>
+      Promise.resolve({
+        items: [mkPoItem({ id: 'poE', name: 'EA 916', date: laTime(2026, 11, 10, 8, 0).toISOString(), hours: { 1: 4 }, po_status: null })],
+        people: ['Jared'],
+      });
+    await boot();
+    click($('.ev[data-ev="701"]')!);
+    expect($('#evOverlay')!.classList.contains('on')).toBe(true);
+    setVal($('#evDate')!, '2026-11-25');
+    click($('#evSave')!);
+
+    const call = dbCalls.upsertLineHoursItem.mock.calls.find(c => (c[0] as { id: string }).id === 'poE');
+    expect(call).toBeTruthy();
+    const saved = call![0] as { date: string; updatedBy: string; hours: unknown; po_status: unknown };
+    expect(new Date(saved.date).getTime()).toBe(laTime(2026, 11, 25, 11, 0).getTime());
+    expect(saved.updatedBy).toBe('Calendar');
+    expect(saved.hours).toEqual({ 1: 4 });
+    expect(saved.po_status).toBeNull();
+
+    expect($('#dbToast')!.style.display).not.toBe('none');
+    expect($('#dbToast')!.textContent).toBe('Updated Line Hours: EA 916');
+  });
+
+  it('dragging an inbound event to a new day also writes through', async () => {
+    baseDbState.events = [
+      { id: 703, type: 'ib_tent', date: '2026-11-18', ship: 'SF 910', po: '', l1: 0, l2: 0, l3: 0 },
+    ];
+    lineHoursResult = () =>
+      Promise.resolve({
+        items: [mkPoItem({ id: 'poF', name: 'SF 910', date: laTime(2026, 11, 10, 9, 30).toISOString(), hours: { 2: 2 } })],
+        people: ['Jared'],
+      });
+    await boot();
+    const tile = $('.ev[data-ev="703"]')!;
+    const dragStart = new Event('dragstart', { bubbles: true, cancelable: true });
+    (dragStart as unknown as { dataTransfer: unknown }).dataTransfer = { effectAllowed: '', setData() {} };
+    tile.dispatchEvent(dragStart);
+    const targetCell = $('.cell[data-date="2026-11-26"]')!;
+    const drop = new Event('drop', { bubbles: true, cancelable: true });
+    targetCell.dispatchEvent(drop);
+    await Promise.resolve();
+
+    const call = dbCalls.upsertLineHoursItem.mock.calls.find(c => (c[0] as { id: string }).id === 'poF');
+    expect(call).toBeTruthy();
+    const saved = call![0] as { date: string; updatedBy: string };
+    // ib_tent keeps the item's own time of day (9:30 AM) on the new day.
+    expect(new Date(saved.date).getTime()).toBe(laTime(2026, 11, 26, 9, 30).getTime());
+    expect(saved.updatedBy).toBe('Calendar');
+  });
+
+  it('shows no mismatch pill right after a calendar write-through, but shows one once a human edits the item by hand', async () => {
+    baseDbState.events = [
+      { id: 704, type: 'inbound', date: '2026-11-18', ship: 'EA 920 - 9 AM', po: '', l1: 0, l2: 0, l3: 0 },
+    ];
+    lineHoursResult = () =>
+      Promise.resolve({
+        items: [mkPoItem({ id: 'poG', name: 'EA 920', date: laTime(2026, 11, 10, 9, 0).toISOString(), hours: { 1: 2 } })],
+        people: ['Jared'],
+      });
+    await boot();
+    click($('.ev[data-ev="704"]')!);
+    setVal($('#evDate')!, '2026-11-27');
+    click($('#evSave')!);
+    switchToLineHours();
+    expect($('tr.lhrow[data-id="poG"] .lh-pill-mismatch')).toBeNull();
+
+    const dateInput = $('tr.lhrow[data-id="poG"] [data-lh-field="date"]') as HTMLInputElement;
+    setVal(dateInput, '2026-12-01T09:00');
+    expect($('tr.lhrow[data-id="poG"] .lh-pill-mismatch')!.textContent).toContain('11/27');
+  });
+
+  it('no calendar event matches -> nothing changes, no toast', async () => {
+    baseDbState.events = [
+      { id: 705, type: 'inbound', date: '2026-11-18', ship: 'EA 999 - 9 AM', po: '', l1: 0, l2: 0, l3: 0 },
+    ];
+    lineHoursResult = () =>
+      Promise.resolve({
+        items: [mkPoItem({ id: 'poH', name: 'EA 111', date: laTime(2026, 11, 10, 9, 0).toISOString(), hours: { 1: 2 } })],
+        people: ['Jared'],
+      });
+    await boot();
+    click($('.ev[data-ev="705"]')!);
+    setVal($('#evDate')!, '2026-11-28');
+    click($('#evSave')!);
+    expect(dbCalls.upsertLineHoursItem).not.toHaveBeenCalled();
+    expect($('#dbToast')).toBeNull();
+  });
+
+  it('labels the incoming date field "Incoming date & time" in the work list and the add/edit modal', async () => {
+    lineHoursResult = () =>
+      Promise.resolve({
+        items: [mkPoItem({ id: 'poI', name: 'EA 921', date: laTime(2026, 11, 20, 9, 0).toISOString(), hours: { 1: 2 } })],
+        people: ['Jared'],
+      });
+    await boot();
+    switchToLineHours();
+    const dateInput = $('tr.lhrow[data-id="poI"] [data-lh-field="date"]') as HTMLInputElement;
+    expect(dateInput.title).toBe('Incoming date & time');
+    expect($('tr.lhrow[data-id="poI"] .lhw-inc-label')!.textContent).toBe('Incoming');
+
+    click($('#lhAddWorkBtn')!);
+    expect($('#lhfDateLbl')!.textContent).toBe('Incoming date & time');
   });
 });
