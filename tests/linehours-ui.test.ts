@@ -15,6 +15,7 @@ class LineHoursTablesMissingError extends Error {
 
 const dbCalls = {
   upsertLineHoursItem: vi.fn(),
+  updateLineHoursItemDate: vi.fn(),
   deleteLineHoursItem: vi.fn(),
   upsertLineHoursPerson: vi.fn(),
   deleteLineHoursPerson: vi.fn(),
@@ -75,6 +76,10 @@ vi.mock('../lib/db', () => ({
     dbCalls.upsertLineHoursItem(...a);
     return Promise.resolve();
   },
+  updateLineHoursItemDate: (...a: unknown[]) => {
+    dbCalls.updateLineHoursItemDate(...a);
+    return Promise.resolve();
+  },
   deleteLineHoursItem: (...a: unknown[]) => {
     dbCalls.deleteLineHoursItem(...a);
     return Promise.resolve();
@@ -115,6 +120,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-11-15T12:00:00Z')); // a Sunday — before any shift opens
   dbCalls.upsertLineHoursItem.mockClear();
+  dbCalls.updateLineHoursItemDate.mockClear();
   dbCalls.deleteLineHoursItem.mockClear();
   dbCalls.upsertLineHoursPerson.mockClear();
   dbCalls.deleteLineHoursPerson.mockClear();
@@ -978,13 +984,13 @@ describe('calendar PO event date write-through to Line Hours incoming date (see 
     setVal($('#evDate')!, '2026-11-25');
     click($('#evSave')!);
 
-    const call = dbCalls.upsertLineHoursItem.mock.calls.find(c => (c[0] as { id: string }).id === 'poE');
+    const call = dbCalls.updateLineHoursItemDate.mock.calls.find(c => c[0] === 'poE');
     expect(call).toBeTruthy();
-    const saved = call![0] as { date: string; updatedBy: string; hours: unknown; po_status: unknown };
-    expect(new Date(saved.date).getTime()).toBe(laTime(2026, 11, 25, 11, 0).getTime());
-    expect(saved.updatedBy).toBe('Calendar');
-    expect(saved.hours).toEqual({ 1: 4 });
-    expect(saved.po_status).toBeNull();
+    const [, date, updatedBy, updatedAt] = call!;
+    expect(new Date(date as string).getTime()).toBe(laTime(2026, 11, 25, 11, 0).getTime());
+    expect(updatedBy).toBe('Calendar');
+    expect(typeof updatedAt).toBe('string');
+    expect(dbCalls.upsertLineHoursItem).not.toHaveBeenCalled();
 
     expect($('#dbToast')!.style.display).not.toBe('none');
     expect($('#dbToast')!.textContent).toBe('Updated Line Hours: EA 916');
@@ -1009,12 +1015,13 @@ describe('calendar PO event date write-through to Line Hours incoming date (see 
     targetCell.dispatchEvent(drop);
     await Promise.resolve();
 
-    const call = dbCalls.upsertLineHoursItem.mock.calls.find(c => (c[0] as { id: string }).id === 'poF');
+    const call = dbCalls.updateLineHoursItemDate.mock.calls.find(c => c[0] === 'poF');
     expect(call).toBeTruthy();
-    const saved = call![0] as { date: string; updatedBy: string };
+    const [, date, updatedBy] = call!;
     // ib_tent keeps the item's own time of day (9:30 AM) on the new day.
-    expect(new Date(saved.date).getTime()).toBe(laTime(2026, 11, 26, 9, 30).getTime());
-    expect(saved.updatedBy).toBe('Calendar');
+    expect(new Date(date as string).getTime()).toBe(laTime(2026, 11, 26, 9, 30).getTime());
+    expect(updatedBy).toBe('Calendar');
+    expect(dbCalls.upsertLineHoursItem).not.toHaveBeenCalled();
   });
 
   it('shows no mismatch pill right after a calendar write-through, but shows one once a human edits the item by hand', async () => {

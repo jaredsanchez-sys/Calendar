@@ -870,6 +870,21 @@ export async function upsertLineHoursItem(item: LineHoursItem, sortOrder: number
   mirrorLocalBackupHint();
 }
 
+export async function updateLineHoursItemDate(
+  id: string,
+  date: string | null,
+  updatedBy: string,
+  updatedAt: string
+): Promise<void> {
+  const sb = getSupabase();
+  const { error } = await sb
+    .from('line_hours_items')
+    .update({ date, updated_by: updatedBy, updated_at: updatedAt })
+    .eq('id', id);
+  if (error) throw reportWriteFailure(error);
+  mirrorLocalBackupHint();
+}
+
 export async function deleteLineHoursItem(id: string): Promise<void> {
   const sb = getSupabase();
   const { error } = await sb.from('line_hours_items').delete().eq('id', id);

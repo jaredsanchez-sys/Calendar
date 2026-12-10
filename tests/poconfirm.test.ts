@@ -229,7 +229,7 @@ describe('poStatus — the full status table', () => {
     expect(result.dateMismatch).toBe('12/04');
   });
 
-  it('suppresses the mismatch when the item\'s date was itself last written by the calendar (dates stay in sync by construction)', () => {
+  it('flags a date mismatch even when the item\'s date was last written by the calendar (e.g. a stale tab wrote an older date afterward)', () => {
     const item = mkItem({
       id: 'p9',
       name: 'EA 916',
@@ -238,7 +238,7 @@ describe('poStatus — the full status table', () => {
     });
     const events = [ev({ type: 'inbound', date: laTime(2026, 12, 4, 0, 0).toISOString(), ship: 'EA 916 - 11AM' })];
     const result = poStatus(item, events, now);
-    expect(result.dateMismatch).toBeUndefined();
+    expect(result.dateMismatch).toBe('12/04');
   });
 });
 
