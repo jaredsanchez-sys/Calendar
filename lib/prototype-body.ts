@@ -190,7 +190,7 @@ export const PROTOTYPE_BODY_HTML = `
     <h3 id="lhItemTitle">Add work</h3>
     <div class="field"><label>Name</label><input id="lhfName" placeholder="PO #, scrape name, ARC…"></div>
     <div class="field"><label>Type</label><select id="lhfType"><option value="PO">PO (arriving)</option><option value="Scrape">Scrape (existing stock)</option><option value="Current">Current (on the floor now)</option></select></div>
-    <div class="field" id="lhfDateWrap"><label id="lhfDateLbl">Arrival date &amp; time</label><input type="datetime-local" id="lhfDate"><label class="lh-done" style="margin-top:6px"><input type="checkbox" id="lhfUnknown">Arrival unknown (waiting on the vendor)</label><div class="hint" id="lhfWorkable"></div></div>
+    <div class="field" id="lhfDateWrap"><label id="lhfDateLbl">Incoming date &amp; time</label><input type="datetime-local" id="lhfDate"><label class="lh-done" style="margin-top:6px"><input type="checkbox" id="lhfUnknown">Arrival unknown (waiting on the vendor)</label><div class="hint" id="lhfWorkable"></div></div>
     <div class="field" id="lhfPoStatusWrap"><label>Arrival status</label><select id="lhfPoStatus"><option value="auto">Auto (from calendar)</option><option value="confirmed">Confirmed</option><option value="tentative">Tentative</option></select><div class="hint" id="lhfPoStatusHint" style="display:none">Run supabase/08_po_status.sql to enable</div></div>
     <div class="field"><label>Hours per line</label>
       <div class="lh-hrs4">

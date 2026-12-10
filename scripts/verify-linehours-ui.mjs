@@ -39,7 +39,10 @@ const items = [
   // ----- CONFIRMED vs TENTATIVE incoming POs (see lib/poconfirm.ts) — all on line 4 -----
   // Confirmed, with a time: matches the "EA 916" inbound event below exactly (own date must be
   // set to something — a no-date item is never auto-confirmed, see itK below).
-  { id: 'itG', name: 'EA 916', type: 'PO', date: '2026-11-18T19:00:00.000Z', l1: 0, l2: 0, l3: 0, l4: 2, priority: false, done_l1: false, done_l2: false, done_l3: false, done_l4: false, updated_by: 'Jared', updated_at: now.toISOString(), note: null, sort_order: 6, po_status: null },
+  // updated_at is deliberately earlier than the frozen "now" (unlike every other fixture row) so
+  // the event-date-sync write-through below produces a real, assertable diff on updated_at too —
+  // under freezeClock(), getNow() always returns the same frozen instant as `now`.
+  { id: 'itG', name: 'EA 916', type: 'PO', date: '2026-11-18T19:00:00.000Z', l1: 0, l2: 0, l3: 0, l4: 2, priority: false, done_l1: false, done_l2: false, done_l3: false, done_l4: false, updated_by: 'Jared', updated_at: '2026-11-01T12:00:00.000Z', note: null, sort_order: 6, po_status: null },
   // Confirmed, but the matched inbound event's title says "TBA" -> keeps its own (unknown) time.
   { id: 'itH', name: 'EA 878', type: 'PO', date: '2026-11-20T15:00:00.000Z', l1: 0, l2: 0, l3: 0, l4: 2, priority: false, done_l1: false, done_l2: false, done_l3: false, done_l4: false, updated_by: 'Jared', updated_at: now.toISOString(), note: null, sort_order: 7, po_status: null },
   // Tentative: matched to an ib_tent (Inbound Tentative) event, not a scheduled inbound.
@@ -64,11 +67,23 @@ function json(route, body, status = 200) {
   return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 }
 
-async function stubSupabase(page) {
+// `writeLog`, when passed, records every non-GET line_hours_items request body (table name +
+// method + parsed JSON) so the event-date-sync check below can assert exactly which fields a
+// write-through upsert touched — the request is still short-circuited to `{}` either way, so
+// this script still can never reach a real database.
+async function stubSupabase(page, writeLog) {
   await page.route('https://fake-test-project-nonexistent.supabase.co/**', async (route) => {
     const url = route.request().url();
     const method = route.request().method();
-    if (method !== 'GET') return json(route, {}); // no writes are ever issued during this script
+    if (method !== 'GET') {
+      if (writeLog && url.includes('/rest/v1/line_hours_items')) {
+        let body = null;
+        try { body = route.request().postDataJSON(); } catch { body = null; }
+        if (Array.isArray(body)) body = body[0];
+        writeLog.push({ url, method, body });
+      }
+      return json(route, {}); // no writes are ever issued during this script
+    }
     if (url.includes('/rest/v1/line_hours_items')) return json(route, items);
     if (url.includes('/rest/v1/line_hours_people')) return json(route, people);
     if (url.includes('/rest/v1/line_hours_blackouts')) return json(route, []);
@@ -168,14 +183,20 @@ async function checkNonFocusedTextHidden(page, tag) {
   console.log(`${tag}: dimmed bars still showing visible text = ${JSON.stringify(visible)} (expect [])`);
 }
 
+function assertTrue(cond, msg) {
+  if (!cond) throw new Error(`ASSERTION FAILED: ${msg}`);
+  console.log(`OK: ${msg}`);
+}
+
 async function run() {
   const browser = await chromium.launch({ executablePath: CHROME_PATH, headless: true });
 
   // ---------- Desktop ----------
   {
+    const writeLog = [];
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const page = await ctx.newPage();
-    await stubSupabase(page);
+    await stubSupabase(page, writeLog);
     await openLineHours(page);
     await shot(page, 'before-desktop-calendar.png');
 
@@ -339,6 +360,67 @@ async function run() {
     // Line summary split: once a line has both confirmed and tentative incoming hours, it shows
     // "X.Xh ✓ + Y.Yh tent" instead of a single "scheduled" total.
     console.log(`desktop: line-4 summary text = "${(await page.locator('.lh-sum[data-lh-line="4"]').innerText()).replace(/\s+/g, ' ')}"`);
+
+    // ----- Calendar PO event date write-through to Line Hours incoming date (see lib/eventsync.ts) -----
+    // Placed last in the desktop section, after everything above, so it can't shift the
+    // pre-existing timing-sensitive sequence tested earlier.
+    writeLog.length = 0;
+    await page.click('[data-tab="cal"]');
+    await page.waitForSelector('#calGrid .ev[data-ev="701"]');
+    await withRerenderRetry(() => page.locator('#calGrid .ev[data-ev="701"]').first().scrollIntoViewIfNeeded());
+    await page.locator('#calGrid .ev[data-ev="701"]').first().click(); // role=admin -> opens the edit form directly
+    await page.waitForSelector('#evOverlay.on');
+    assertTrue((await page.locator('#evShip').inputValue()) === 'EA 916 - 11AM', 'edit form opened on event 701 (EA 916 - 11AM)');
+    assertTrue((await page.locator('#evType').inputValue()) === 'inbound', 'edit form opened as an inbound event');
+    await shot(page, 'event-date-sync-form.png');
+    await page.fill('#evDate', '2026-11-21');
+    await page.click('#evSave');
+    await page.waitForTimeout(150);
+
+    const itemWrite = writeLog.find((w) => w.body && w.body.id === 'itG');
+    assertTrue(!!itemWrite, 'a line_hours_items upsert was captured for itG after editing event 701\'s date');
+    if (itemWrite) {
+      const origG = items.find((it) => it.id === 'itG');
+      const changedKeys = Object.keys(itemWrite.body)
+        .filter((k) => JSON.stringify(itemWrite.body[k]) !== JSON.stringify(origG[k]))
+        .sort();
+      console.log(`event-date-sync: itG upsert changed keys = ${JSON.stringify(changedKeys)}`);
+      assertTrue(
+        JSON.stringify(changedKeys) === JSON.stringify(['date', 'updated_at', 'updated_by']),
+        'itG upsert body changed ONLY date, updated_at and updated_by',
+      );
+      assertTrue(itemWrite.body.updated_by === 'Calendar', `itG updated_by is "Calendar" (got "${itemWrite.body.updated_by}")`);
+      assertTrue(itemWrite.body.updated_at === now.toISOString(), `itG updated_at bumped to now (got "${itemWrite.body.updated_at}")`);
+      assertTrue(itemWrite.body.date === '2026-11-21T19:00:00.000Z', `itG date moved to the new event day at its 11 AM title time (got "${itemWrite.body.date}")`);
+    }
+
+    await page.click('[data-tab="linehours"]');
+    await withRerenderRetry(() => pillRow('itG').scrollIntoViewIfNeeded());
+    const toastText = await page.locator('#dbToast').innerText().catch(() => null);
+    assertTrue(toastText === 'Updated Line Hours: EA 916', `toast reads "Updated Line Hours: EA 916" (got "${toastText}")`);
+    // .lhw-inc-label is styled text-transform:uppercase (matching the house style for small caps
+    // labels elsewhere, e.g. "LINE 4"), so the rendered innerText is upper-case even though the
+    // DOM text content is "Incoming".
+    const incLabelText = await page.locator('tr.lhrow[data-id="itG"] .lhw-inc-label').innerText();
+    assertTrue(incLabelText === 'INCOMING', `itG work-list row shows the "Incoming" label (got "${incLabelText}")`);
+    const dateInputTitle = await page.locator('tr.lhrow[data-id="itG"] [data-lh-field="date"]').getAttribute('title');
+    assertTrue(dateInputTitle === 'Incoming date & time', `itG date input title is "Incoming date & time" (got "${dateInputTitle}")`);
+    await shot(page, 'event-date-sync.png');
+
+    // Drag/move write-through, best-effort: real HTML5 drag-and-drop under headless Chrome via
+    // Playwright-core is not always reliable, so this is logged but doesn't fail the script.
+    writeLog.length = 0;
+    await page.click('[data-tab="cal"]');
+    await page.waitForSelector('#calGrid .ev[data-ev="703"]');
+    try {
+      await page.locator('#calGrid .ev[data-ev="703"]').first().dragTo(page.locator('.cell[data-date="2026-11-23"]').first());
+      await page.waitForTimeout(150);
+      const dragWrite = writeLog.find((w) => w.body && w.body.id === 'itI');
+      console.log(`event-date-sync: drag/drop of event 703 (SF 910, ib_tent) -> line_hours_items write captured for itI = ${!!dragWrite}${dragWrite ? `, date=${dragWrite.body.date}, updated_by=${dragWrite.body.updated_by}` : ''}`);
+    } catch (e) {
+      console.log(`event-date-sync: drag/drop attempt not conclusive in this browser (${e.message}) — covered by the jsdom unit test instead`);
+    }
+    await page.click('[data-tab="linehours"]');
 
     try { await ctx.close(); } catch (e) { console.log('ctx.close() warning:', e.message); }
   }

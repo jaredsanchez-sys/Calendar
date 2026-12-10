@@ -156,7 +156,7 @@ export function matchEvent(item: Pick<LineHoursItem, 'name'>, events: MatchableE
 // instant. Parsing that via `new Date(...)` + laParts would shift it back a
 // day (UTC midnight is 4pm the previous day in LA), so plain day strings are
 // read directly instead of going through the timezone conversion.
-function dayPartsOf(dateStr: string): { year: number; month: number; day: number } {
+export function dayPartsOf(dateStr: string): { year: number; month: number; day: number } {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr || '');
   if (m) return { year: +m[1], month: +m[2], day: +m[3] };
   return laParts(new Date(dateStr));
@@ -169,7 +169,7 @@ function fmtMMDD(p: { month: number; day: number }): string {
 }
 
 export function poStatus(
-  item: Pick<LineHoursItem, 'name' | 'type' | 'date' | 'po_status'>,
+  item: Pick<LineHoursItem, 'name' | 'type' | 'date' | 'po_status' | 'updatedBy'>,
   events: MatchableEvent[],
   _now: Date
 ): PoStatusResult {
@@ -205,8 +205,11 @@ export function poStatus(
 
   const evDay = dayPartsOf(ev.date);
   const itemDay = laParts(new Date(item.date));
+  // Once the calendar has written the item's date (updatedBy === 'Calendar'), the two stay in
+  // sync by construction — only flag a mismatch when a human edited the item by hand afterward.
   const dateMismatch =
-    itemDay.year !== evDay.year || itemDay.month !== evDay.month || itemDay.day !== evDay.day
+    item.updatedBy !== 'Calendar' &&
+    (itemDay.year !== evDay.year || itemDay.month !== evDay.month || itemDay.day !== evDay.day)
       ? fmtMMDD(evDay)
       : undefined;
 
