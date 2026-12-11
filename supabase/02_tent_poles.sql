@@ -4,7 +4,7 @@
 -- type = 'tentpole'; `date` holds the start date.
 --
 -- Idempotent: safe to run more than once.
--- Run manually in the Supabase SQL editor. Nothing runs this automatically.
+-- Applied by scripts/db-migrate.sh (never applied on prod before 12/11).
 
 alter table events add column if not exists is_tent_pole boolean not null default false;
 alter table events add column if not exists end_date     date;

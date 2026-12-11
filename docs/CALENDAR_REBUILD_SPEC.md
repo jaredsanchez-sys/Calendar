@@ -3513,7 +3513,7 @@ If starting from scratch:
 2. Overwrite `package.json`, `tsconfig.json`, `next.config.ts`, `vitest.config.ts`, `.env.example` with Appendix R contents.
 3. `pnpm install` (or `npm install`).
 4. Create Supabase project. Copy `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_DB_PASSWORD` into `.env.local`.
-5. In Supabase SQL Editor, paste Appendix B (schema + RLS) and run.
+5. Apply Appendix B (schema + RLS) directly against the new project (one-time bootstrap, before any migration history exists).
 6. Paste Appendix P (pg_cron function + schedule) and run. If it errors on `create extension pg_cron`, go to Supabase Dashboard → Database → Extensions → enable `pg_cron` manually, then re-run just the function + schedule portion.
 7. Drop Appendix files A, C, D, E, F, G, H, I, K into the tree per Appendix O.
 8. Write render functions per behavioral spec §3–§11.
@@ -3571,7 +3571,7 @@ If the host app's Supabase project already has a table called `events` (or any o
 
 **Option 1 (recommended): use a separate Supabase schema.**
 
-1. In Supabase SQL Editor: `create schema arc_ops;`
+1. Run directly against the database: `create schema arc_ops;`
 2. In Appendix B, prefix every `create table` and `alter table` with `arc_ops.`. E.g., `create table arc_ops.events (…)`.
 3. In every `sb.from('events')` call in `lib/calendar/db.ts`, change to `sb.schema('arc_ops').from('events')`. The `@supabase/supabase-js` client supports named schemas out of the box.
 4. RLS policies work the same way — just qualify the table names.
@@ -3659,7 +3659,7 @@ Recommended flow for the coworker:
 If something goes wrong after deploy:
 
 - **Rollback the Vercel deployment** — Vercel Dashboard → Deployments → previous successful deploy → Promote. Instant.
-- **Rollback the database** — use the Snapshots UI (Appendix L) to restore to a snapshot from before the deploy. Or, from Supabase SQL Editor, `select restore_from_snapshot((select id from snapshots order by created_at desc limit 1 offset N))` where N is how many snapshots back you want.
+- **Rollback the database** — use the Snapshots UI (Appendix L) to restore to a snapshot from before the deploy. Or run directly against the database: `select restore_from_snapshot((select id from snapshots order by created_at desc limit 1 offset N))` where N is how many snapshots back you want.
 - **Rollback the schema** — DO NOT casually `drop table events`. Instead, revert the schema migration in a new SQL file that reverses only the specific changes.
 
 ### §S.11 — Final integration verification

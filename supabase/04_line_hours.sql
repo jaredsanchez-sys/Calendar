@@ -7,7 +7,8 @@
 -- tables that already exist; policies/triggers are dropped and recreated
 -- (Postgres has no "create policy if not exists") so re-running stays in sync
 -- with this file.
--- Run manually in the Supabase SQL editor. Nothing runs this automatically.
+-- Already applied directly against the database; bootstrapped into
+-- public.schema_migrations by scripts/db-migrate.sh rather than re-run.
 
 create table if not exists line_hours_people (
   name        text primary key,

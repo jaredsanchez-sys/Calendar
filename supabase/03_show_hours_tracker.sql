@@ -4,6 +4,6 @@
 -- Inbound Hours / ARC Pallets / Completed ARCs panels hidden.
 --
 -- Idempotent: safe to run more than once.
--- Run manually in the Supabase SQL editor. Nothing runs this automatically.
+-- Applied by scripts/db-migrate.sh (never applied on prod before 12/11).
 
 alter table app_state add column if not exists show_hours_tracker boolean not null default false;

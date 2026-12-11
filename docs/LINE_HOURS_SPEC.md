@@ -70,7 +70,7 @@ Worked examples (must pass as tests):
 - Summary per line above the lanes: hours of work queued, runway (workable now), first gap (day/time + length).
 
 ## 9. Data
-New Supabase table `line_hours_items` (+ `line_hours_people` for the name list). Separate from posted_rows, so line 4 needs no change to existing tables. Migration SQL ships as `supabase/04_line_hours.sql`, run in the Supabase SQL editor like 02/03.
+New Supabase table `line_hours_items` (+ `line_hours_people` for the name list). Separate from posted_rows, so line 4 needs no change to existing tables. Migration SQL ships as `supabase/04_line_hours.sql`, applied like 02/03.
 Writes: per-row upsert (same pattern as the existing surgical writes), 10s poll for other users' edits.
 
 ## 10. Build + verify
