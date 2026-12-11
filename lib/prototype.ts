@@ -924,7 +924,12 @@ const BID_MARKER_ID = -1;
 function syncBidMarker(){
   if(role!=='admin')return;  // only admin's session manages the marker (avoids cross-viewer dupes)
   if(!db.isReadyToWrite())return;  // never derive + write a marker from unloaded/demo data
-  const hadMarker = events.some(e=>e._bid);
+  const existingMarker = events.find(e=>e._bid);
+  // Seed the write-cache from whatever was already persisted, so a fresh page load (where this
+  // module-level cache starts empty) doesn't re-send an identical marker that's already in the DB —
+  // only a render that actually changes the bid day should write.
+  if(_lastBidDayWritten === undefined) _lastBidDayWritten = existingMarker ? existingMarker.date : null;
+  const hadMarker = !!existingMarker;
   // remove any existing auto-marker locally (we'll re-push the fresh one below if needed)
   events=events.filter(e=>!e._bid);
   const {bidDay}=computeProjection();
@@ -942,7 +947,7 @@ function syncBidMarker(){
     _lastBidDayWritten = null;
   }
 }
-let _lastBidDayWritten: string | null = null;
+let _lastBidDayWritten: string | null | undefined = undefined;
 
 function renderDockSummary(){
   const proj=computeProjection();

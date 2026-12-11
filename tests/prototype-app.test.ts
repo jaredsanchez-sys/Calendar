@@ -427,3 +427,39 @@ describe('creating, editing and deleting a tent pole', () => {
     expect($$('.ev[data-ev="900"]').length).toBeGreaterThan(0);
   });
 });
+
+describe('bid marker: page load must not write', () => {
+  // 65 pallets available (two completed, unshipped, uncommitted ARCs), nothing building —
+  // over the 60-pallet bid threshold, so the "Submit Bid Package" auto-marker is due TODAY
+  // (see computeBidProjection's "65 available, nothing building" case in bid-marker.test.ts).
+  const overThresholdState = (events: unknown[]) =>
+    baseState({
+      events,
+      completed: [{ ship: 'Alpha', arc: '1' }, { ship: 'Beta', arc: '2' }],
+      arcPallets: { 'Alpha|1': 35, 'Beta|2': 30 },
+    });
+
+  it('does not re-send the marker on a normal load when it is already in sync', async () => {
+    // The DB already has today's marker persisted (e.g. written by a previous session).
+    await boot(overThresholdState([
+      { id: -1, type: 'ob_tent', date: '2026-11-15', ship: 'Submit Bid Package', _bid: true },
+    ]));
+    expect(dbCalls.upsertEvent).not.toHaveBeenCalled();
+    expect(dbCalls.deleteEvent).not.toHaveBeenCalled();
+  });
+
+  it('still creates the marker once when the DB genuinely has none yet', async () => {
+    // Sanity check that the fix above doesn't disable the feature entirely: when the data
+    // really does call for a marker that doesn't exist yet, a write is still expected.
+    await boot(overThresholdState([]));
+    expect(dbCalls.upsertEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ id: -1, date: '2026-11-15', ship: 'Submit Bid Package' }),
+    );
+  });
+
+  it('does not write anything on a normal quiet load (no bid condition at all)', async () => {
+    await boot(baseState());
+    expect(dbCalls.upsertEvent).not.toHaveBeenCalled();
+    expect(dbCalls.deleteEvent).not.toHaveBeenCalled();
+  });
+});
