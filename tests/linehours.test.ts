@@ -9,6 +9,8 @@ import {
   workingMinutesElapsed,
   laTime,
   setBlackouts,
+  workableTime,
+  snapToWorking,
   type Blackout,
   type LineHoursItem,
 } from '../lib/linehours';
@@ -32,6 +34,8 @@ function mkItem(over: Partial<LineHoursItem> & { id: string }): LineHoursItem {
     updatedAt: over.updatedAt ?? new Date(0).toISOString(),
     updatedBy: over.updatedBy,
     note: over.note,
+    hold_until: over.hold_until,
+    hold_reason: over.hold_reason,
   };
 }
 
@@ -243,6 +247,66 @@ describe('arrival unknown (incoming item with no date)', () => {
     const sum = lineSummary([known, unknown], 1, now);
     expect(sum.queuedHours).toBe(2);
     expect(sum.unknownHours).toBe(5);
+  });
+});
+
+describe('workableTime — hold_until pushes the workable moment later, never earlier', () => {
+  it('hold later than arrival: workable = hold, snapped to the next working moment', () => {
+    const arrival = laTime(2026, 1, 8, 7, 0); // Thursday — ready Thu 4:00 PM
+    const item = mkItem({
+      id: 'h1',
+      type: 'PO',
+      date: arrival.toISOString(),
+      hold_until: laTime(2026, 1, 8, 18, 0).toISOString(), // after Thursday's close
+    });
+    const workable = workableTime(item, arrival);
+    expect(workable.getTime()).toBe(snapToWorking(laTime(2026, 1, 8, 18, 0)).getTime());
+    expect(workable.getTime()).toBeGreaterThan(readyTime(item, arrival).getTime());
+  });
+
+  it('hold earlier than arrival: workable is unchanged (a hold only ever pushes later)', () => {
+    const arrival = laTime(2026, 1, 8, 7, 0); // Thursday — ready Thu 4:00 PM
+    const item = mkItem({
+      id: 'h2',
+      type: 'PO',
+      date: arrival.toISOString(),
+      hold_until: laTime(2026, 1, 6, 7, 0).toISOString(), // well before arrival
+    });
+    expect(workableTime(item, arrival).getTime()).toBe(readyTime(item, arrival).getTime());
+  });
+
+  it('no hold_until: workable === readyTime, unchanged behavior', () => {
+    const arrival = laTime(2026, 1, 8, 7, 0);
+    const item = mkItem({ id: 'h3', type: 'PO', date: arrival.toISOString() });
+    expect(workableTime(item, arrival).getTime()).toBe(readyTime(item, arrival).getTime());
+  });
+
+  it('a hold on an arrival-unknown item does not schedule it — the hold alone never adds a date', () => {
+    const now = laTime(2026, 1, 5, 7, 0);
+    const unknown = mkItem({
+      id: 'u-hold',
+      type: 'PO',
+      date: null,
+      hold_until: laTime(2026, 1, 1, 7, 0).toISOString(),
+      hours: { 1: 5 },
+    });
+    const segs = scheduleLane([unknown], 1, now);
+    expect(segs.some((s) => s.itemId === 'u-hold')).toBe(false);
+    const sum = lineSummary([unknown], 1, now);
+    expect(sum.unknownHours).toBe(5);
+  });
+
+  it('scheduleLane routes incoming items through workableTime: a later hold delays the work segment', () => {
+    const now = laTime(2026, 1, 5, 7, 0); // Monday 7:00
+    const held = mkItem({
+      id: 'held',
+      type: 'PO',
+      date: laTime(2026, 1, 1, 7, 0).toISOString(), // ready well before now
+      hold_until: laTime(2026, 1, 9, 12, 0).toISOString(), // Friday noon
+      hours: { 1: 1 },
+    });
+    const segs = scheduleLane([held], 1, now).filter((s) => s.kind === 'work');
+    expect(segs[0].start.getTime()).toBe(snapToWorking(laTime(2026, 1, 9, 12, 0)).getTime());
   });
 });
 

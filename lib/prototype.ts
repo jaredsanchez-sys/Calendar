@@ -133,6 +133,9 @@ let lhFocusId=null;         // id of the shipment focused on the calendar (null 
 // lacking the po_status key, or a save that had to retry without it) — disables the Arrival
 // status control in the edit dialog with a hint, rather than silently failing to save it.
 let lhPoStatusMissing=false;
+// Same idea for supabase/09_hold_until.sql — true once a loaded row lacks the hold_until key,
+// or a hold save had to retry (really: fail) without it.
+let lhHoldMissing=false;
 
 const $=s=>document.querySelector(s);
 const $$=s=>document.querySelectorAll(s);
@@ -1460,6 +1463,7 @@ async function loadLineHours(){
     // select('*') omits missing columns rather than erroring). An empty work list tells us
     // nothing, so leave the previous verdict (default: assume present) alone in that case.
     if(lhItems.length>0)lhPoStatusMissing=lhItems.every(it=>!('po_status' in it));
+    if(lhItems.length>0)lhHoldMissing=lhItems.every(it=>!('hold_until' in it));
     if(!lhPeople.includes(lhEditingAs))lhEditingAs=lhPeople[0]||'';
     // Days off live in their own table; if it's missing (or the db layer is an older stub) the
     // calendar just runs with no blackouts.
@@ -1488,6 +1492,18 @@ function lhSaveItem(it){
       renderLineHoursItems();
     }
   });
+}
+// Hold fields are saved ONLY through this surgical update — never through lhSaveItem/upsert
+// (see supabase/09_hold_until.sql). On a missing-column failure, disable the hold UI with a hint
+// instead of silently dropping the edit.
+function lhSaveHold(it){
+  void db.updateLineHoursItemHold(it.id, it.hold_until??null, it.hold_reason??null, it.updatedBy??null, it.updatedAt)
+    .catch(()=>{
+      if(typeof db.isHoldColumnsMissing==='function'&&db.isHoldColumnsMissing()&&!lhHoldMissing){
+        lhHoldMissing=true;
+        renderLineHoursItems();
+      }
+    });
 }
 // Calendar PO event date/type write-through -> Line Hours incoming date. User edits only (see
 // call sites in the event save handler and calendar drag/drop) — never wired into automatic or
@@ -1543,6 +1559,30 @@ function lhFmtDateShort(dt){
   const p=LH.laParts(dt);
   return `${['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][p.weekday]} ${p.month}/${p.day} ${lhClock(dt)}`;
 }
+// "Held · until Tue 12/16 · listings not live" — never changes date/po_status/effectiveArrival,
+// only the workable moment (see LH.workableTime). Past hold dates stay shown, just greyed —
+// the hold is never auto-cleared.
+function lhHoldTagHtml(it,now){
+  if(!it.hold_until)return '';
+  const held=new Date(it.hold_until);
+  const passed=held.getTime()<=now.getTime();
+  const reason=it.hold_reason?` · ${escH(it.hold_reason)}`:'';
+  const passedNote=passed?' · hold passed':'';
+  return ` <span class="lh-pill-hold${passed?' lh-pill-hold-passed':''}" title="Workable date pushed back${passed?' — hold date has passed':''}">Held · until ${escH(lhFmtDateShort(held))}${reason}${passedNote}</span>`;
+}
+// Inline hold controls on the work-list row (PO/Scrape only — see renderLineHoursItems). Saved
+// only via lhSaveHold -> db.updateLineHoursItemHold, never through lhSaveItem/upsert.
+function lhHoldFieldsHtml(it){
+  const val=it.hold_until?LH.toLAInputValue(new Date(it.hold_until)):'';
+  const disabled=lhHoldMissing;
+  const hint=disabled?'<span class="lh-hold-hint">Run supabase/09_hold_until.sql to enable</span>':'';
+  return `<div class="lhw-hold-row">
+    <input type="datetime-local" data-lh-field="hold_until" value="${val}" class="lh-dt-hold" ${disabled?'disabled':''} title="Hold until: push the workable moment later without changing arrival">
+    <input type="text" data-lh-field="hold_reason" value="${escH(it.hold_reason||'')}" class="lhw-holdreason" placeholder="Reason (optional)" ${disabled?'disabled':''}>
+    ${it.hold_until?`<button type="button" class="lh-hold-clear" data-lh-holdclear="${escH(String(it.id))}" title="Clear hold">×</button>`:''}
+    ${hint}
+  </div>`;
+}
 function lhPoPillHtml(it,now){
   if(it.type==='Current')return '';
   const res=lhPoStatus(it,now);
@@ -1565,7 +1605,8 @@ function lhPoPillHtml(it,now){
     :'<span class="lh-pill-noev">no calendar event</span>');
   const mismatch=res.dateMismatch?` <span class="lh-pill-mismatch">calendar says ${escH(res.dateMismatch)}</span>`:'';
   const revert=res.manual?` <button type="button" class="lh-pill-auto" data-lh-poauto="${escH(String(it.id))}" title="Back to automatic (calendar-based) status">↺ auto</button>`:'';
-  return `<div class="lh-pill-row">${main}${extra} ${link}${mismatch}${revert}</div>`;
+  const hold=lhHoldTagHtml(it,now);
+  return `<div class="lh-pill-row">${main}${extra} ${link}${mismatch}${revert}${hold}</div>`;
 }
 function renderLineHoursShell(){
   const missingEl=$('#lhMissing'), bodyEl=$('#lhBody');
@@ -1598,12 +1639,13 @@ function renderLineHoursItems(){
     else{
       const dateVal=it.date?LH.toLAInputValue(new Date(it.date)):'';
       const ready=unknown?'<span class="lh-unk">Arrival unknown · not on calendar</span>'
-        :`<span class="lhw-ready">Workable <b>${escH(lhFmtDate(LH.readyTime(vIt,now)))}</b></span>`;
+        :`<span class="lhw-ready">Workable <b>${escH(lhFmtDate(LH.workableTime(vIt,now)))}</b></span>`;
       // "Incoming" next to the date input, so it doesn't get mistaken for "Workable" (arrival + working hours) below it.
       const incLabel=it.type!=='Scrape'?'<span class="lhw-inc-label">Incoming</span>':'';
       when=`${incLabel}<input type="datetime-local" data-lh-field="date" value="${dateVal}" class="lh-dt" title="${it.type==='Scrape'?'Verify / upload starts':'Incoming date & time'}">
         <div class="lhw-when2">${ready}<label class="lh-unk-l" title="Waiting on the vendor for a date. Keeps it off the calendar until a date is entered."><input type="checkbox" data-lh-unknown ${unknown?'checked':''}>Unknown</label></div>
-        ${lhPoPillHtml(it,now)}`;
+        ${lhPoPillHtml(it,now)}
+        ${lhHoldFieldsHtml(it)}`;
     }
     const upd=it.updatedAt?`Updated ${escH(lhFmtDate(new Date(it.updatedAt)))}${it.updatedBy?' · '+escH(it.updatedBy):''}`:'';
     const cells=[1,2,3,4].map(l=>{
@@ -1629,7 +1671,7 @@ function renderLineHoursItems(){
   };
   const cur=lhItems.filter(it=>it.type==='Current');
   const dated=lhItems.filter(it=>it.type!=='Current'&&lhViewItem(it,now).date)
-    .map(it=>({it,t:LH.readyTime(lhViewItem(it,now),now).getTime()})).sort((x,y)=>x.t-y.t).map(x=>x.it);
+    .map(it=>({it,t:LH.workableTime(lhViewItem(it,now),now).getTime()})).sort((x,y)=>x.t-y.t).map(x=>x.it);
   const unk=lhItems.filter(it=>it.type!=='Current'&&!lhViewItem(it,now).date);
   const sec=(title,sub,list,cls)=>{
     if(!list.length)return '';
@@ -1796,10 +1838,11 @@ function lhBlockDetail(key){
       src=`On the floor now. ${total.toFixed(2)}h entered ${escH(lhFmtDate(new Date(it.updatedAt)))}${it.updatedBy?' by '+escH(it.updatedBy):''}; <b>${left.toFixed(1)}h left</b> after counting down working time since then.`;
       if(pt.kind==='unconfirmed')src+=' <span class="lh-warn">Estimate used up. Update the hours or mark Done.</span>';
     }else if(vIt.date){
-      const ready=LH.readyTime(vIt,now);
+      const ready=LH.workableTime(vIt,now);
       const steps=it.type==='PO'?'5h receive + 2h verify/upload + 1h pick':'2h verify/upload + 1h pick';
       src=`${it.type==='PO'?'Arrives':'Verify/upload starts'} ${escH(lhFmtDate(new Date(vIt.date)))}.<br>`
         +`<b>Ready for production ${escH(lhFmtDate(ready))}</b> <span class="lh-dim">(${steps} by the receiving/inventory teams; this doesn't use line time)</span>.<br>`;
+      if(it.hold_until)src+=`<span class="lh-dim">Held until ${escH(lhFmtDate(new Date(it.hold_until)))}${it.hold_reason?': '+escH(it.hold_reason):''} — workable date pushed back.</span><br>`;
       if(pt.segStart>ready.getTime()+60000){
         const ahead=[...new Set(LH.scheduleLane(lhViewItems(now),line,now)
           .filter(g=>(g.kind==='work'||g.kind==='unconfirmed')&&String(g.itemId)!==String(it.id)&&g.start.getTime()<pt.segStart&&g.end.getTime()>ready.getTime())
@@ -2046,15 +2089,26 @@ function lhSyncModalType(){
   $('#lhfDateWrap').style.display=type==='Current'?'none':'';
   $('#lhfDateLbl').textContent=type==='Scrape'?'Verify / upload starts':'Incoming date & time';
   $('#lhfPoStatusWrap').style.display=type==='PO'?'':'none';
+  $('#lhfHoldWrap').style.display=type==='Current'?'none':'';
   const unk=$('#lhfUnknown').checked;
   $('#lhfDate').disabled=unk;
   const dt=LH.fromLAInputValue($('#lhfDate').value);
-  $('#lhfWorkable').textContent=type==='Current'?'':unk?'Arrival unknown: kept off the calendar until you enter a date.':(dt?`Workable ${lhFmtDate(LH.readyTime({type,date:dt.toISOString()},getNow()))} (${type==='PO'?'5h receive + 2h verify/upload + 1h pick':'2h verify/upload + 1h pick'}, working time)`:'Pick a date and time');
+  const holdVal=$('#lhfHold')?.value;
+  const holdDt=holdVal?LH.fromLAInputValue(holdVal):null;
+  const preview=dt?{type,date:dt.toISOString(),hold_until:holdDt?holdDt.toISOString():null}:null;
+  $('#lhfWorkable').textContent=type==='Current'?'':unk?'Arrival unknown: kept off the calendar until you enter a date.':(preview?`Workable ${lhFmtDate(LH.workableTime(preview,getNow()))} (${type==='PO'?'5h receive + 2h verify/upload + 1h pick':'2h verify/upload + 1h pick'}, working time)`:'Pick a date and time');
 }
 function lhSyncPoStatusField(it){
   $('#lhfPoStatus').value=it&&it.po_status?it.po_status:'auto';
   $('#lhfPoStatus').disabled=lhPoStatusMissing;
   $('#lhfPoStatusHint').style.display=lhPoStatusMissing?'':'none';
+}
+function lhSyncHoldField(it){
+  $('#lhfHold').value=it&&it.hold_until?LH.toLAInputValue(new Date(it.hold_until)):'';
+  $('#lhfHoldReason').value=it&&it.hold_reason?it.hold_reason:'';
+  $('#lhfHold').disabled=lhHoldMissing;
+  $('#lhfHoldReason').disabled=lhHoldMissing;
+  $('#lhfHoldHint').style.display=lhHoldMissing?'':'none';
 }
 function lhOpenModal(it,prefill){
   lhEditId=it?String(it.id):null;
@@ -2079,6 +2133,7 @@ function lhOpenModal(it,prefill){
   $('#lhfUpdated').innerHTML=upd;
   $('#lhfDelete').style.display=it?'':'none';
   lhSyncPoStatusField(it);
+  lhSyncHoldField(it);
   lhSyncModalType();
   $('#lhItemOverlay').classList.add('on');
 }
@@ -2097,16 +2152,27 @@ function lhSaveModal(){
   // untouched rather than getting nulled out by an unrelated edit.
   const poStatusSel=$('#lhfPoStatus').value;
   const applyPoStatus=type==='PO'&&!lhPoStatusMissing;
+  // Hold fields only apply to PO/Scrape rows, and only once supabase/09_hold_until.sql is run —
+  // same "don't null out an existing override on an unrelated edit" rule as po_status. Hold is
+  // ALWAYS saved via lhSaveHold -> db.updateLineHoursItemHold, never through lhSaveItem/upsert.
+  const holdVal=$('#lhfHold').value;
+  const holdDt=holdVal?LH.fromLAInputValue(holdVal):null;
+  const holdReason=$('#lhfHoldReason').value.trim()||null;
+  const applyHold=type!=='Current'&&!lhHoldMissing;
   const it=lhEditId?lhItems.find(x=>String(x.id)===lhEditId):null;
   if(it){
+    const prevHoldUntil=it.hold_until??null, prevHoldReason=it.hold_reason??null;
     it.name=name;it.type=type;it.date=dt?dt.toISOString():null;it.hours=hours;it.done=done;
     it.priority=$('#lhfPri').checked;it.note=$('#lhfNote').value;
     if(applyPoStatus)it.po_status=poStatusSel==='auto'?null:poStatusSel;
+    if(applyHold){it.hold_until=holdDt?holdDt.toISOString():null;it.hold_reason=holdDt?holdReason:null;}
     lhTouch(it);lhSaveItem(it);
+    if(applyHold&&(it.hold_until!==prevHoldUntil||it.hold_reason!==prevHoldReason))lhSaveHold(it);
   }else{
-    const n={id:'lh'+Date.now(),name,type,date:dt?dt.toISOString():null,hours,priority:$('#lhfPri').checked,done:{},updatedAt:getNow().toISOString(),updatedBy:lhEditingAs||undefined,note:$('#lhfNote').value,po_status:applyPoStatus&&poStatusSel!=='auto'?poStatusSel:null};
+    const n={id:'lh'+Date.now(),name,type,date:dt?dt.toISOString():null,hours,priority:$('#lhfPri').checked,done:{},updatedAt:getNow().toISOString(),updatedBy:lhEditingAs||undefined,note:$('#lhfNote').value,po_status:applyPoStatus&&poStatusSel!=='auto'?poStatusSel:null,hold_until:applyHold&&holdDt?holdDt.toISOString():null,hold_reason:applyHold&&holdDt?holdReason:null};
     lhItems.push(n);
     void db.upsertLineHoursItem(n, lhItems.length-1);
+    if(n.hold_until)lhSaveHold(n);
   }
   lhCloseModal();renderLineHoursItems();renderLineHoursCalendar();
 }
@@ -2234,6 +2300,8 @@ $('#lhfType')?.addEventListener('change',lhSyncModalType);
 $('#lhfUnknown')?.addEventListener('change',lhSyncModalType);
 $('#lhfDate')?.addEventListener('input',lhSyncModalType);
 $('#lhfDate')?.addEventListener('change',lhSyncModalType);
+$('#lhfHold')?.addEventListener('input',lhSyncModalType);
+$('#lhfHold')?.addEventListener('change',lhSyncModalType);
 $('#lhfCancel')?.addEventListener('click',lhCloseModal);
 $('#lhfSave')?.addEventListener('click',lhSaveModal);
 $('#lhfDelete')?.addEventListener('click',()=>{
@@ -2250,6 +2318,20 @@ $('#lhItemsTbl')?.addEventListener('change',e=>{
     if(f==='priority')it.priority=fieldInput.checked;
     else if(f==='date'){const d=LH.fromLAInputValue(fieldInput.value);it.date=d?d.toISOString():null;}
     else if(f==='po_status'){if(lhPoStatusMissing)return;it.po_status=fieldInput.value==='auto'?null:fieldInput.value;}
+    else if(f==='hold_until'){
+      // Hold is saved ONLY via lhSaveHold -> db.updateLineHoursItemHold, never lhSaveItem/upsert.
+      if(lhHoldMissing)return;
+      const d=LH.fromLAInputValue(fieldInput.value);
+      it.hold_until=d?d.toISOString():null;
+      if(!d)it.hold_reason=null;
+      lhTouch(it);lhSaveHold(it);renderLineHoursItems();renderLineHoursCalendar();
+      return;
+    }else if(f==='hold_reason'){
+      if(lhHoldMissing)return;
+      it.hold_reason=fieldInput.value.trim()||null;
+      lhTouch(it);lhSaveHold(it);renderLineHoursItems();renderLineHoursCalendar();
+      return;
+    }
     else it[f]=fieldInput.value;
     lhTouch(it);lhSaveItem(it);renderLineHoursItems();renderLineHoursCalendar();
     return;
@@ -2299,6 +2381,12 @@ $('#lhItemsTbl')?.addEventListener('click',e=>{
   if(poauto){
     const it=lhItems.find(x=>String(x.id)===poauto.dataset.lhPoauto);
     if(it){it.po_status=null;lhTouch(it);lhSaveItem(it);renderLineHoursItems();renderLineHoursCalendar();}
+    return;
+  }
+  const holdclear=e.target.closest('[data-lh-holdclear]');
+  if(holdclear){
+    const it=lhItems.find(x=>String(x.id)===holdclear.dataset.lhHoldclear);
+    if(it){it.hold_until=null;it.hold_reason=null;lhTouch(it);lhSaveHold(it);renderLineHoursItems();renderLineHoursCalendar();}
     return;
   }
   const add=e.target.closest('#lhAddItemBtn');

@@ -16,6 +16,8 @@ function mkItem(over: Partial<LineHoursItem> & { id: string }): LineHoursItem {
     updatedBy: over.updatedBy,
     note: over.note,
     po_status: over.po_status,
+    hold_until: over.hold_until,
+    hold_reason: over.hold_reason,
   };
 }
 
@@ -137,6 +139,19 @@ describe('planDateWriteThrough', () => {
     expect(Object.keys(update).sort()).toEqual(['date', 'item']);
     expect(update.item.hours).toEqual({ 1: 5, 2: 3 });
     expect(update.item.po_status).toBe('tentative');
+  });
+
+  it('leaves hold_until/hold_reason untouched — the plan only ever carries item + date', () => {
+    const item = mkItem({
+      id: 'p14', name: 'Libman 915', date: laTime(2026, 11, 1, 7, 0).toISOString(),
+      hold_until: laTime(2026, 11, 5, 7, 0).toISOString(), hold_reason: 'listings not live',
+    });
+    const before = ev({ type: 'inbound', date: '2026-11-10', ship: 'Libman 915' });
+    const after = ev({ type: 'inbound', date: '2026-11-22', ship: 'Libman 915' });
+    const [update] = planDateWriteThrough(before, after, [item], now);
+    expect(Object.keys(update).sort()).toEqual(['date', 'item']);
+    expect(update.item.hold_until).toBe(item.hold_until);
+    expect(update.item.hold_reason).toBe(item.hold_reason);
   });
 
   it('skips an item whose computed date already equals its current date', () => {

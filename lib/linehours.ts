@@ -32,6 +32,14 @@ export interface LineHoursItem {
   note?: string;
   /** Manual override of the calendar-derived confirm/tentative status. null/absent = Auto. */
   po_status?: 'confirmed' | 'tentative' | null;
+  /**
+   * ISO instant string. Pushes the workable moment later than the normal arrival+receiving
+   * buffer — e.g. the product physically arrived but the listings aren't live yet. Never
+   * changes `date`/`po_status`/effectiveArrival; see workableTime. null/absent = no hold.
+   */
+  hold_until?: string | null;
+  /** Optional short free-text note shown alongside the hold tag ("listings not live"). */
+  hold_reason?: string | null;
 }
 
 export type SegmentKind = 'work' | 'unconfirmed' | 'gap';
@@ -323,6 +331,23 @@ export function readyTime(item: Pick<LineHoursItem, 'type' | 'date'>, now: Date)
   return addWorkingMinutes(uploaded, 1 * 60, 'inbound');
 }
 
+/** Snaps an instant forward to the next moment work can actually happen (see nextWorkingMoment). */
+export function snapToWorking(at: Date): Date {
+  return nextWorkingMoment(at);
+}
+
+/**
+ * Workable = whichever is later: the normal ready time (arrival + receiving/upload/verify), or
+ * `hold_until` snapped to the next working moment. A hold only ever pushes work LATER — it never
+ * changes `date`/`po_status`/effectiveArrival, and when hold_until is null this is just readyTime.
+ */
+export function workableTime(item: Pick<LineHoursItem, 'type' | 'date' | 'hold_until'>, now: Date): Date {
+  const ready = readyTime(item, now);
+  if (!item.hold_until) return ready;
+  const held = snapToWorking(new Date(item.hold_until));
+  return held > ready ? held : ready;
+}
+
 // --- Per-line helpers --------------------------------------------------------
 
 function hoursFor(item: LineHoursItem, line: Line): number {
@@ -415,7 +440,7 @@ export function scheduleLane(items: LineHoursItem[], line: Line, now: Date): Seg
     // An incoming item with no date = arrival unknown (waiting on the vendor). It stays off the
     // schedule until someone enters a date, so it can't fake work being available.
     .filter((it) => it.type !== 'Current' && !!it.date && !isDone(it, line) && hoursFor(it, line) > 0)
-    .map((it, idx) => ({ item: it, idx, ready: readyTime(it, now), hours: hoursFor(it, line) }));
+    .map((it, idx) => ({ item: it, idx, ready: workableTime(it, now), hours: hoursFor(it, line) }));
 
   while (remainingIncoming.length && cursor < horizon) {
     const ready = remainingIncoming.filter((c) => c.ready <= cursor);
