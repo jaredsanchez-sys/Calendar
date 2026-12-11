@@ -133,7 +133,7 @@ export const PROTOTYPE_BODY_HTML = `
   <div class="panel" id="panel-linehours">
     <div id="lhMissing" style="display:none" class="card">
       <h2>Line Hours isn't set up yet</h2>
-      <p class="note" style="margin-top:0">This tab needs two new database tables that don't exist yet. Run <code>supabase/04_line_hours.sql</code> in the Supabase SQL editor, then reload this page. Nothing else on this page is affected.</p>
+      <p class="note" style="margin-top:0">This tab needs two new database tables that don't exist yet: waiting for database update (04) — deploys automatically on merge. Reload this page once it's applied. Nothing else on this page is affected.</p>
     </div>
     <div id="lhBody" style="display:none">
       <div class="card">
@@ -191,7 +191,7 @@ export const PROTOTYPE_BODY_HTML = `
     <div class="field"><label>Name</label><input id="lhfName" placeholder="PO #, scrape name, ARC…"></div>
     <div class="field"><label>Type</label><select id="lhfType"><option value="PO">PO (arriving)</option><option value="Scrape">Scrape (existing stock)</option><option value="Current">Current (on the floor now)</option></select></div>
     <div class="field" id="lhfDateWrap"><label id="lhfDateLbl">Incoming date &amp; time</label><input type="datetime-local" id="lhfDate"><label class="lh-done" style="margin-top:6px"><input type="checkbox" id="lhfUnknown">Arrival unknown (waiting on the vendor)</label><div class="hint" id="lhfWorkable"></div></div>
-    <div class="field" id="lhfPoStatusWrap"><label>Arrival status</label><select id="lhfPoStatus"><option value="auto">Auto (from calendar)</option><option value="confirmed">Confirmed</option><option value="tentative">Tentative</option></select><div class="hint" id="lhfPoStatusHint" style="display:none">Run supabase/08_po_status.sql to enable</div></div>
+    <div class="field" id="lhfPoStatusWrap"><label>Arrival status</label><select id="lhfPoStatus"><option value="auto">Auto (from calendar)</option><option value="confirmed">Confirmed</option><option value="tentative">Tentative</option></select><div class="hint" id="lhfPoStatusHint" style="display:none">waiting for database update (08) — deploys automatically on merge</div></div>
     <div class="field"><label>Hours per line</label>
       <div class="lh-hrs4">
         <div><span style="color:var(--lh1)">L1</span><input type="number" step="0.1" min="0" id="lhfH1" placeholder="0"><label class="lh-done"><input type="checkbox" id="lhfD1">Done</label></div>

@@ -729,13 +729,13 @@ export async function setShowHoursTracker(value: boolean): Promise<void> {
 
 // ----- Line Hours (new tables, supabase/04_line_hours.sql) -----
 // Separate from posted_rows — lines 1-4 here, no change to the existing lines 1-3 table.
-// If the migration hasn't been run yet (Preview before Jared runs it in the SQL editor),
-// Supabase reports the table as missing; we surface that as a typed error so the UI can
-// show a clear "run 04_line_hours.sql" message instead of crashing or affecting other tabs.
+// If the migration hasn't been applied yet (Preview before the db-migrate Action runs it
+// on merge), Supabase reports the table as missing; we surface that as a typed error so
+// the UI can show a clear "waiting on 04" message instead of crashing or affecting other tabs.
 
 export class LineHoursTablesMissingError extends Error {
   constructor() {
-    super('line_hours_items / line_hours_people not found — run supabase/04_line_hours.sql in the Supabase SQL editor.');
+    super('line_hours_items / line_hours_people not found — waiting for database update (04), applied automatically by the db-migrate Action on merge.');
     this.name = 'LineHoursTablesMissingError';
   }
 }

@@ -6,9 +6,9 @@ hard-refresh.
 
 ## 1. Run the SQL migrations first
 
-Two files. Open the **Supabase SQL editor**, paste each one, run it. Both are
-idempotent (`add column if not exists`), so re-running is safe. **Nothing runs these
-automatically** — they were not applied for you.
+Two files, applied directly against the database (this predates the db-migrate
+Action — schema changes now ship through GitHub, see the README). Both are
+idempotent (`add column if not exists`), so re-running is safe.
 
 | Order | File | What it adds |
 | --- | --- | --- |
@@ -93,11 +93,10 @@ after Vercel redeploys, you're on cached JS — hard-refresh.
 
 ## 1. Run the SQL migration first
 
-One file: `supabase/04_line_hours.sql`. Open the **Supabase SQL editor**, paste it,
-run it. It creates two new tables — `line_hours_items` and `line_hours_people` (seeded
-with the current 9 names) — and touches nothing that already exists. **Nothing runs
-this automatically** — it was not applied for you, and it was never run against any
-database as part of building this feature.
+One file: `supabase/04_line_hours.sql`, applied directly against the database (this
+predates the db-migrate Action — schema changes now ship through GitHub, see the
+README). It creates two new tables — `line_hours_items` and `line_hours_people`
+(seeded with the current 9 names) — and touches nothing that already exists.
 
 ### If you deploy before running it
 

@@ -885,7 +885,7 @@ describe('Line Hours tab — CONFIRMED vs TENTATIVE incoming POs (see lib/poconf
     expect(($('#lhfPoStatus') as HTMLSelectElement).value).toBe('auto');
     expect(($('#lhfPoStatus') as HTMLSelectElement).disabled).toBe(true);
     expect(($('#lhfPoStatusHint') as HTMLElement).style.display).toBe('');
-    expect($('#lhfPoStatusHint')!.textContent).toContain('supabase/08_po_status.sql');
+    expect($('#lhfPoStatusHint')!.textContent).toContain('database update (08)');
     // Saving while the control is disabled/missing must not fabricate an override.
     click($('#lhfSave')!);
     const [saved] = dbCalls.upsertLineHoursItem.mock.calls.at(-1)!;
@@ -950,7 +950,7 @@ describe('Line Hours tab — CONFIRMED vs TENTATIVE incoming POs (see lib/poconf
     switchToLineHours();
     const sel = $('tr.lhrow[data-id="poInlineNoCol"] [data-lh-field="po_status"]') as HTMLSelectElement;
     expect(sel.disabled).toBe(true);
-    expect(sel.title).toContain('supabase/08_po_status.sql');
+    expect(sel.title).toContain('database update (08)');
   });
 });
 
