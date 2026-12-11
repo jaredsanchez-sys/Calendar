@@ -149,9 +149,9 @@ describe('planDateWriteThrough', () => {
 
 describe('exact brand + PO names only', () => {
   it('isPlainPoName accepts plain PO names and rejects upload-day rows', () => {
-    for (const n of ['Illy 921', 'HS 906', 'EA 919', 'SF 834,712,871', 'SF 883-901', 'Chica (EA 916)', 'Libman 915'])
+    for (const n of ['Illy 921', 'HS 906', 'EA 919', 'SF 834,712,871', 'SF 883-901', 'Chica (EA 916)', 'Libman 915', 'Illy 922/923'])
       expect(isPlainPoName(n)).toBe(true);
-    for (const n of ['Libman 915 Upload Day 1A (Oversize)', 'Libman 915 Upload Day 1 (Std)'])
+    for (const n of ['Libman 915 Upload Day 1A (Oversize)', 'Libman 915 Upload Day 1 (Std)', 'Libman 915 Day 2', 'EA 919 Std', 'Illy 921 OS', 'Scrape', ''])
       expect(isPlainPoName(n)).toBe(false);
   });
   it('moving the Libman 915 event updates "Libman 915" but skips its Upload Day rows', () => {

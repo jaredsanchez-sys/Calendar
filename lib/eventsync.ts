@@ -19,11 +19,14 @@ function eventTime(ev: MatchableEvent): { h: number; m: number } | null {
 }
 
 // Only a plain "brand + PO" item name may be moved by the calendar (e.g. "Illy 921", "HS 906",
-// "SF 834,712,871", "Chica (EA 916)"). Names with extra words, like "Libman 915 Upload Day 1A
-// (Oversize)", are upload/working rows whose date is not the arrival date, so they are skipped.
+// "SF 834,712,871", "SF 883-901", "Chica (EA 916)"). From the first PO number to the end of the
+// name only digits, separators (, - / space) and a closing ")" are allowed — no letters. Rows like
+// "Libman 915 Upload Day 1A (Oversize)" or "EA 919 Std" are upload/working rows, not arrivals.
 export function isPlainPoName(name: string): boolean {
-  const words = (name || '').replace(/[0-9]+[a-z]?/gi, ' ').match(/[a-z]+/gi) || [];
-  return words.length <= 2;
+  const s = name || '';
+  const i = s.search(/[0-9]/);
+  if (i < 0) return false;
+  return /^[0-9,\-\/\s)]*$/.test(s.slice(i));
 }
 
 function isWriteThroughType(t: string | null | undefined): boolean {
