@@ -18,6 +18,14 @@ function eventTime(ev: MatchableEvent): { h: number; m: number } | null {
   return null;
 }
 
+// Only a plain "brand + PO" item name may be moved by the calendar (e.g. "Illy 921", "HS 906",
+// "SF 834,712,871", "Chica (EA 916)"). Names with extra words, like "Libman 915 Upload Day 1A
+// (Oversize)", are upload/working rows whose date is not the arrival date, so they are skipped.
+export function isPlainPoName(name: string): boolean {
+  const words = (name || '').replace(/[0-9]+[a-z]?/gi, ' ').match(/[a-z]+/gi) || [];
+  return words.length <= 2;
+}
+
 function isWriteThroughType(t: string | null | undefined): boolean {
   return t === 'inbound' || t === 'ib_tent';
 }
@@ -44,7 +52,7 @@ export function planDateWriteThrough(
   const time = after.type === 'inbound' ? eventTime(after) : null;
 
   return items
-    .filter(it => it.type === 'PO')
+    .filter(it => it.type === 'PO' && isPlainPoName(it.name))
     .filter(it => matchEvent(it, [after]) === after)
     .map(it => {
       let hour: number;
