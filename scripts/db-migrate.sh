@@ -7,6 +7,15 @@ set -euo pipefail
 
 : "${SUPABASE_DB_URL:?SUPABASE_DB_URL is not set — add it as a repo secret before running this}"
 
+# GitHub runners have no IPv6, so Supabase's direct host (db.<ref>.supabase.co, IPv6-only)
+# is unreachable. If the secret holds the direct-connection string, rewrite it to the
+# session pooler for this project (aws-1-us-west-2, confirmed 12/11): user postgres -> postgres.<ref>.
+if [[ "$SUPABASE_DB_URL" =~ ^(postgres(ql)?://)postgres:(.*)@db\.([a-z0-9]+)\.supabase\.co:5432/(.*)$ ]]; then
+  ref="${BASH_REMATCH[4]}"
+  SUPABASE_DB_URL="${BASH_REMATCH[1]}postgres.${ref}:${BASH_REMATCH[3]}@aws-1-us-west-2.pooler.supabase.com:5432/${BASH_REMATCH[5]}"
+  echo "Direct-connection URL detected; using the session pooler instead."
+fi
+
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 supabase_dir="$repo_root/supabase"
 
