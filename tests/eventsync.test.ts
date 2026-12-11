@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { planDateWriteThrough } from '../lib/eventsync';
+import { planDateWriteThrough, isPlainPoName } from '../lib/eventsync';
 import { laTime, laParts, type LineHoursItem } from '../lib/linehours';
 import type { MatchableEvent } from '../lib/poconfirm';
 
@@ -144,5 +144,26 @@ describe('planDateWriteThrough', () => {
     const before = ev({ type: 'inbound', date: '2026-11-10', ship: 'EA 916 - 9 AM' });
     const after = ev({ type: 'inbound', date: '2026-11-22', ship: 'EA 916 - 9 AM' });
     expect(planDateWriteThrough(before, after, [item], now)).toEqual([]);
+  });
+});
+
+describe('exact brand + PO names only', () => {
+  it('isPlainPoName accepts plain PO names and rejects upload-day rows', () => {
+    for (const n of ['Illy 921', 'HS 906', 'EA 919', 'SF 834,712,871', 'SF 883-901', 'Chica (EA 916)', 'Libman 915', 'Illy 922/923'])
+      expect(isPlainPoName(n)).toBe(true);
+    for (const n of ['Libman 915 Upload Day 1A (Oversize)', 'Libman 915 Upload Day 1 (Std)', 'Libman 915 Day 2', 'EA 919 Std', 'Illy 921 OS', 'Scrape', ''])
+      expect(isPlainPoName(n)).toBe(false);
+  });
+  it('moving the Libman 915 event updates "Libman 915" but skips its Upload Day rows', () => {
+    const d = laTime(2026, 12, 11, 15, 37).toISOString();
+    const items = [
+      mkItem({ id: 'plain', name: 'Libman 915', date: d }),
+      mkItem({ id: 'os', name: 'Libman 915 Upload Day 1A (Oversize)', date: d }),
+      mkItem({ id: 'std', name: 'Libman 915 Upload Day 1 (Std)', date: d }),
+    ];
+    const before = { type: 'inbound', date: '2026-12-07', ship: 'Libman 915 - 9 AM', po: '' } as MatchableEvent;
+    const after = { ...before, date: '2026-12-09' } as MatchableEvent;
+    const ids = planDateWriteThrough(before, after, items, new Date()).map(u => u.item.id);
+    expect(ids).toEqual(['plain']);
   });
 });
