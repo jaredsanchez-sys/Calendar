@@ -1119,7 +1119,7 @@ describe('Line Hours tab — hold_until (workable ≠ arrival, see lib/linehours
     const reasonInput = $('tr.lhrow[data-id="poHoldNoCol"] [data-lh-field="hold_reason"]') as HTMLInputElement;
     expect(holdInput.disabled).toBe(true);
     expect(reasonInput.disabled).toBe(true);
-    expect($('tr.lhrow[data-id="poHoldNoCol"] .lh-hold-hint')!.textContent).toContain('supabase/09_hold_until.sql');
+    expect($('tr.lhrow[data-id="poHoldNoCol"] .lh-hold-hint')!.textContent).toContain('database update (09)');
   });
 
   it('the edit modal\'s hold fields reflect an existing hold, and saving sends the hold update via updateLineHoursItemHold', async () => {
@@ -1174,7 +1174,7 @@ describe('Line Hours tab — hold_until (workable ≠ arrival, see lib/linehours
     expect(($('#lhfHold') as HTMLInputElement).disabled).toBe(true);
     expect(($('#lhfHoldReason') as HTMLInputElement).disabled).toBe(true);
     expect(($('#lhfHoldHint') as HTMLElement).style.display).toBe('');
-    expect($('#lhfHoldHint')!.textContent).toContain('supabase/09_hold_until.sql');
+    expect($('#lhfHoldHint')!.textContent).toContain('database update (09)');
   });
 });
 

@@ -1575,7 +1575,7 @@ function lhHoldTagHtml(it,now){
 function lhHoldFieldsHtml(it){
   const val=it.hold_until?LH.toLAInputValue(new Date(it.hold_until)):'';
   const disabled=lhHoldMissing;
-  const hint=disabled?'<span class="lh-hold-hint">Run supabase/09_hold_until.sql to enable</span>':'';
+  const hint=disabled?'<span class="lh-hold-hint">waiting for database update (09) — deploys automatically on merge</span>':'';
   return `<div class="lhw-hold-row">
     <input type="datetime-local" data-lh-field="hold_until" value="${val}" class="lh-dt-hold" ${disabled?'disabled':''} title="Hold until: push the workable moment later without changing arrival">
     <input type="text" data-lh-field="hold_reason" value="${escH(it.hold_reason||'')}" class="lhw-holdreason" placeholder="Reason (optional)" ${disabled?'disabled':''}>
@@ -2171,8 +2171,8 @@ function lhSaveModal(){
   }else{
     const n={id:'lh'+Date.now(),name,type,date:dt?dt.toISOString():null,hours,priority:$('#lhfPri').checked,done:{},updatedAt:getNow().toISOString(),updatedBy:lhEditingAs||undefined,note:$('#lhfNote').value,po_status:applyPoStatus&&poStatusSel!=='auto'?poStatusSel:null,hold_until:applyHold&&holdDt?holdDt.toISOString():null,hold_reason:applyHold&&holdDt?holdReason:null};
     lhItems.push(n);
-    void db.upsertLineHoursItem(n, lhItems.length-1);
-    if(n.hold_until)lhSaveHold(n);
+    // Hold update must land AFTER the insert, or it matches 0 rows and the hold is silently lost.
+    void db.upsertLineHoursItem(n, lhItems.length-1).then(()=>{if(n.hold_until)lhSaveHold(n);}).catch(()=>{});
   }
   lhCloseModal();renderLineHoursItems();renderLineHoursCalendar();
 }
