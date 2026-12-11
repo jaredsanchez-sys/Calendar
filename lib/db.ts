@@ -764,6 +764,22 @@ function isMissingPoStatusColumnError(error: unknown): boolean {
   return /po_status/i.test(e.message || '') && /column/i.test(e.message || '');
 }
 
+// ----- hold_until / hold_reason (supabase/09_hold_until.sql) -----
+// Same tolerance pattern as po_status: reads simply omit the columns, and the surgical
+// hold save (updateLineHoursItemHold) flags this so the UI can disable the hold inputs.
+let holdColumnsMissing = false;
+
+export function isHoldColumnsMissing(): boolean {
+  return holdColumnsMissing;
+}
+
+function isMissingHoldColumnError(error: unknown): boolean {
+  const e = error as { code?: string; message?: string } | null | undefined;
+  if (!e) return false;
+  if (e.code === 'PGRST204' || e.code === '42703') return true;
+  return /hold_until|hold_reason/i.test(e.message || '') && /column/i.test(e.message || '');
+}
+
 interface LineHoursItemRow {
   id: string;
   name: string;
@@ -783,6 +799,8 @@ interface LineHoursItemRow {
   note: string | null;
   sort_order: number;
   po_status?: 'confirmed' | 'tentative' | null;
+  hold_until?: string | null;
+  hold_reason?: string | null;
 }
 
 function lineHoursItemToRow(it: LineHoursItem, sortOrder: number): LineHoursItemRow {
@@ -825,6 +843,9 @@ function lineHoursItemFromRow(r: LineHoursItemRow): LineHoursItem {
   // run yet, Supabase's select('*') simply omits the column rather than erroring, and the UI
   // treats a missing key as "Auto" (see isPoStatusColumnMissing).
   if ('po_status' in r) item.po_status = r.po_status ?? null;
+  // Same "missing column -> omitted key" tolerance as po_status (see isHoldColumnsMissing).
+  if ('hold_until' in r) item.hold_until = r.hold_until ?? null;
+  if ('hold_reason' in r) item.hold_reason = r.hold_reason ?? null;
   return item;
 }
 
@@ -846,6 +867,7 @@ export async function loadLineHoursData(): Promise<{ items: LineHoursItem[]; peo
   // No rows to inspect — assume the migration has been run rather than flipping the UI into
   // "disabled" for an empty work list.
   if (rows.length > 0) poStatusColumnMissing = !('po_status' in rows[0]);
+  if (rows.length > 0) holdColumnsMissing = !('hold_until' in rows[0]);
   return {
     items: rows.map(lineHoursItemFromRow),
     people: ((peopleRes.data as { name: string }[] | null) || []).map((r) => r.name),
@@ -882,6 +904,27 @@ export async function updateLineHoursItemDate(
     .update({ date, updated_by: updatedBy, updated_at: updatedAt })
     .eq('id', id);
   if (error) throw reportWriteFailure(error);
+  mirrorLocalBackupHint();
+}
+
+// Surgical write for the hold fields — same stale-copy-avoidance reason as updateLineHoursItemDate.
+// The hold UI must use ONLY this function, never the full-row upsertLineHoursItem.
+export async function updateLineHoursItemHold(
+  id: string,
+  holdUntil: string | null,
+  holdReason: string | null,
+  updatedBy: string,
+  updatedAt: string
+): Promise<void> {
+  const sb = getSupabase();
+  const { error } = await sb
+    .from('line_hours_items')
+    .update({ hold_until: holdUntil, hold_reason: holdReason, updated_by: updatedBy, updated_at: updatedAt })
+    .eq('id', id);
+  if (error) {
+    if (isMissingHoldColumnError(error)) holdColumnsMissing = true;
+    throw reportWriteFailure(error);
+  }
   mirrorLocalBackupHint();
 }
 
