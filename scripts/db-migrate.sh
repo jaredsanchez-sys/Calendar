@@ -19,13 +19,16 @@ psql_run -c "
     filename    text primary key,
     applied_at  timestamptz not null default now()
   );
+  -- Lock the tracking table away from the public API (anon key ships in the client bundle).
+  -- RLS on with no policies: anon/authenticated see nothing; psql as table owner is unaffected.
+  alter table public.schema_migrations enable row level security;
+  revoke all on public.schema_migrations from anon, authenticated;
 "
 
-# Bootstrap: 02-07 are already live on the database (07 includes a data update that must
-# not run again). Record them as applied without running them.
+# Bootstrap: 04-07 are already live on the database (07 includes a data update that must
+# not run again). Record them as applied without running them. 02 and 03 were never applied
+# on prod (checked 12/11) and are fully idempotent, so they run normally.
 for bootstrapped in \
-  02_tent_poles.sql \
-  03_show_hours_tracker.sql \
   04_line_hours.sql \
   05_line_hours_blackouts.sql \
   06_line_hours_blackouts_receiving.sql \

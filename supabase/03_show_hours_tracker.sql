@@ -4,7 +4,6 @@
 -- Inbound Hours / ARC Pallets / Completed ARCs panels hidden.
 --
 -- Idempotent: safe to run more than once.
--- Already applied directly against the database; bootstrapped into
--- public.schema_migrations by scripts/db-migrate.sh rather than re-run.
+-- Applied by scripts/db-migrate.sh (never applied on prod before 12/11).
 
 alter table app_state add column if not exists show_hours_tracker boolean not null default false;
