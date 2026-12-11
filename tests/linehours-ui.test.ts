@@ -16,10 +16,13 @@ class LineHoursTablesMissingError extends Error {
 const dbCalls = {
   upsertLineHoursItem: vi.fn(),
   updateLineHoursItemDate: vi.fn(),
+  updateLineHoursItemHold: vi.fn(),
   deleteLineHoursItem: vi.fn(),
   upsertLineHoursPerson: vi.fn(),
   deleteLineHoursPerson: vi.fn(),
 };
+
+let holdColumnsMissingMock = false;
 
 let lineHoursResult: (() => Promise<{ items: unknown[]; people: string[] }>) | null = null;
 
@@ -80,6 +83,10 @@ vi.mock('../lib/db', () => ({
     dbCalls.updateLineHoursItemDate(...a);
     return Promise.resolve();
   },
+  updateLineHoursItemHold: (...a: unknown[]) => {
+    dbCalls.updateLineHoursItemHold(...a);
+    return Promise.resolve();
+  },
   deleteLineHoursItem: (...a: unknown[]) => {
     dbCalls.deleteLineHoursItem(...a);
     return Promise.resolve();
@@ -93,6 +100,7 @@ vi.mock('../lib/db', () => ({
     return Promise.resolve();
   },
   isPoStatusColumnMissing: () => false,
+  isHoldColumnsMissing: () => holdColumnsMissingMock,
 }));
 
 async function boot() {
@@ -121,9 +129,11 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-11-15T12:00:00Z')); // a Sunday — before any shift opens
   dbCalls.upsertLineHoursItem.mockClear();
   dbCalls.updateLineHoursItemDate.mockClear();
+  dbCalls.updateLineHoursItemHold.mockClear();
   dbCalls.deleteLineHoursItem.mockClear();
   dbCalls.upsertLineHoursPerson.mockClear();
   dbCalls.deleteLineHoursPerson.mockClear();
+  holdColumnsMissingMock = false;
 });
 
 afterEach(() => {
@@ -951,6 +961,220 @@ describe('Line Hours tab — CONFIRMED vs TENTATIVE incoming POs (see lib/poconf
     const sel = $('tr.lhrow[data-id="poInlineNoCol"] [data-lh-field="po_status"]') as HTMLSelectElement;
     expect(sel.disabled).toBe(true);
     expect(sel.title).toContain('supabase/08_po_status.sql');
+  });
+});
+
+describe('Line Hours tab — hold_until (workable ≠ arrival, see lib/linehours.ts workableTime)', () => {
+  function mkPoItem(over: Record<string, unknown> & { id: string; name: string }) {
+    return {
+      type: 'PO',
+      date: null,
+      hours: { 1: 1 },
+      priority: false,
+      done: {},
+      updatedAt: '2026-11-15T12:00:00.000Z',
+      updatedBy: 'Jared',
+      note: '',
+      hold_until: null,
+      hold_reason: null,
+      ...over,
+    };
+  }
+
+  it('setting an inline hold saves via updateLineHoursItemHold only (never upsert), and shows the "Held · until" tag', async () => {
+    baseDbState.events = [{ id: 701, type: 'inbound', date: '2026-11-20', ship: 'EA 916 - 11AM' }];
+    lineHoursResult = () =>
+      Promise.resolve({
+        items: [mkPoItem({ id: 'poHold1', name: 'EA 916', date: '2026-11-20T19:00:00.000Z', hours: { 1: 4 } })],
+        people: ['Jared'],
+      });
+    await boot();
+    switchToLineHours();
+    const holdInput = $('tr.lhrow[data-id="poHold1"] [data-lh-field="hold_until"]') as HTMLInputElement;
+    expect(holdInput).not.toBeNull();
+    expect(holdInput.disabled).toBe(false);
+    setVal(holdInput, '2026-11-25T09:00');
+    expect(dbCalls.updateLineHoursItemHold).toHaveBeenCalledTimes(1);
+    const [id, holdUntil, holdReason, updatedBy, updatedAt] = dbCalls.updateLineHoursItemHold.mock.calls[0];
+    expect(id).toBe('poHold1');
+    expect(holdUntil).toBeTruthy();
+    expect(new Date(holdUntil).toISOString()).not.toBe('Invalid Date');
+    expect(holdReason).toBeNull();
+    expect(updatedBy).toBe('Jared');
+    expect(updatedAt).toBeTruthy();
+    expect(dbCalls.upsertLineHoursItem).not.toHaveBeenCalled();
+    const tag = $('tr.lhrow[data-id="poHold1"] .lh-pill-hold')!;
+    expect(tag).not.toBeNull();
+    expect(tag.textContent).toContain('Held');
+    expect(tag.textContent).toContain('until');
+    expect(tag.classList.contains('lh-pill-hold-passed')).toBe(false);
+    // The Confirmed/Tentative pill itself must be untouched by the hold.
+    expect($('tr.lhrow[data-id="poHold1"] .lh-pill-conf')!.textContent).toBe('Confirmed');
+  });
+
+  it('a hold reason appears in the tag and is sent with the hold save', async () => {
+    lineHoursResult = () =>
+      Promise.resolve({
+        items: [mkPoItem({ id: 'poHold2', name: 'EA 999', date: '2026-11-20T19:00:00.000Z', hours: { 1: 4 } })],
+        people: ['Jared'],
+      });
+    await boot();
+    switchToLineHours();
+    setVal($('tr.lhrow[data-id="poHold2"] [data-lh-field="hold_until"]')!, '2026-11-25T09:00');
+    setVal($('tr.lhrow[data-id="poHold2"] [data-lh-field="hold_reason"]')!, 'listings not live');
+    const [, , holdReason] = dbCalls.updateLineHoursItemHold.mock.calls.at(-1)!;
+    expect(holdReason).toBe('listings not live');
+    expect($('tr.lhrow[data-id="poHold2"] .lh-pill-hold')!.textContent).toContain('listings not live');
+  });
+
+  it('the Workable label reflects the held time once a hold pushes it later than arrival', async () => {
+    baseDbState.events = [{ id: 702, type: 'inbound', date: '2026-11-17', ship: 'EA 916 - 7AM' }];
+    lineHoursResult = () =>
+      Promise.resolve({
+        items: [mkPoItem({ id: 'poHold3', name: 'EA 916', date: '2026-11-17T15:00:00.000Z', hours: { 1: 4 } })],
+        people: ['Jared'],
+      });
+    await boot();
+    switchToLineHours();
+    const before = $('tr.lhrow[data-id="poHold3"] .lhw-ready')!.textContent;
+    setVal($('tr.lhrow[data-id="poHold3"] [data-lh-field="hold_until"]')!, '2026-11-25T09:00');
+    const after = $('tr.lhrow[data-id="poHold3"] .lhw-ready')!.textContent;
+    expect(after).not.toBe(before);
+    expect(after).toContain('11/25');
+  });
+
+  it('clearing a hold via the × button reverts the Workable label and removes the tag', async () => {
+    lineHoursResult = () =>
+      Promise.resolve({
+        items: [
+          mkPoItem({
+            id: 'poHold4',
+            name: 'EA 999',
+            date: '2026-11-17T15:00:00.000Z',
+            hours: { 1: 4 },
+            hold_until: '2026-12-01T17:00:00.000Z',
+            hold_reason: 'listings not live',
+          }),
+        ],
+        people: ['Jared'],
+      });
+    await boot();
+    switchToLineHours();
+    expect($('tr.lhrow[data-id="poHold4"] .lh-pill-hold')).not.toBeNull();
+    const clearBtn = $('tr.lhrow[data-id="poHold4"] [data-lh-holdclear]')!;
+    click(clearBtn);
+    expect(dbCalls.updateLineHoursItemHold).toHaveBeenCalledTimes(1);
+    const [, holdUntil, holdReason] = dbCalls.updateLineHoursItemHold.mock.calls[0];
+    expect(holdUntil).toBeNull();
+    expect(holdReason).toBeNull();
+    expect($('tr.lhrow[data-id="poHold4"] .lh-pill-hold')).toBeNull();
+  });
+
+  it('a hold whose date has already passed is shown greyed with "hold passed", but stays visible (never auto-cleared)', async () => {
+    lineHoursResult = () =>
+      Promise.resolve({
+        items: [
+          mkPoItem({
+            id: 'poHold5',
+            name: 'EA 999',
+            date: '2026-11-10T15:00:00.000Z',
+            hours: { 1: 4 },
+            hold_until: '2026-11-12T15:00:00.000Z', // before the fake system time (2026-11-15)
+            hold_reason: null,
+          }),
+        ],
+        people: ['Jared'],
+      });
+    await boot();
+    switchToLineHours();
+    const tag = $('tr.lhrow[data-id="poHold5"] .lh-pill-hold')!;
+    expect(tag).not.toBeNull();
+    expect(tag.classList.contains('lh-pill-hold-passed')).toBe(true);
+    expect(tag.textContent).toContain('hold passed');
+  });
+
+  it('when the hold columns are missing (rows lack the hold_until key), inline hold inputs are disabled with the migration hint', async () => {
+    lineHoursResult = () =>
+      Promise.resolve({
+        items: [
+          {
+            id: 'poHoldNoCol',
+            name: 'EA 916',
+            type: 'PO',
+            date: '2026-11-20T15:00:00.000Z',
+            hours: { 1: 4 },
+            priority: false,
+            done: {},
+            updatedAt: '2026-11-15T12:00:00.000Z',
+            updatedBy: 'Jared',
+            note: '',
+            // no hold_until / hold_reason keys at all — simulates the column not existing yet.
+          },
+        ],
+        people: ['Jared'],
+      });
+    await boot();
+    switchToLineHours();
+    const holdInput = $('tr.lhrow[data-id="poHoldNoCol"] [data-lh-field="hold_until"]') as HTMLInputElement;
+    const reasonInput = $('tr.lhrow[data-id="poHoldNoCol"] [data-lh-field="hold_reason"]') as HTMLInputElement;
+    expect(holdInput.disabled).toBe(true);
+    expect(reasonInput.disabled).toBe(true);
+    expect($('tr.lhrow[data-id="poHoldNoCol"] .lh-hold-hint')!.textContent).toContain('database update (09)');
+  });
+
+  it('the edit modal\'s hold fields reflect an existing hold, and saving sends the hold update via updateLineHoursItemHold', async () => {
+    lineHoursResult = () =>
+      Promise.resolve({
+        items: [mkPoItem({ id: 'poHoldModal', name: 'SF 910', date: '2026-11-21T15:00:00.000Z', hours: { 1: 2 } })],
+        people: ['Jared'],
+      });
+    await boot();
+    switchToLineHours();
+    const bar = $('[data-lh-line="1"] [data-lh-busy]')!;
+    click(bar);
+    click($('#lhPop [data-lh-edit="poHoldModal"]')!);
+    expect($('#lhItemOverlay')!.classList.contains('on')).toBe(true);
+    expect(($('#lhfHold') as HTMLInputElement).value).toBe('');
+    expect(($('#lhfHold') as HTMLInputElement).disabled).toBe(false);
+    setVal($('#lhfHold')!, '2026-11-28T10:00');
+    setVal($('#lhfHoldReason')!, 'waiting on listings');
+    expect($('#lhfWorkable')!.textContent).toMatch(/Workable (Fri 11\/2[89]|Sat 11\/29|Mon 11\/30)/);
+    click($('#lhfSave')!);
+    expect(dbCalls.updateLineHoursItemHold).toHaveBeenCalledTimes(1);
+    const [id, holdUntil, holdReason] = dbCalls.updateLineHoursItemHold.mock.calls[0];
+    expect(id).toBe('poHoldModal');
+    expect(holdUntil).toBeTruthy();
+    expect(holdReason).toBe('waiting on listings');
+  });
+
+  it('the edit modal\'s hold fields are disabled with a hint when the hold columns are missing', async () => {
+    lineHoursResult = () =>
+      Promise.resolve({
+        items: [
+          {
+            id: 'poHoldModalNoCol',
+            name: 'EA 916',
+            type: 'PO',
+            date: '2026-11-20T15:00:00.000Z',
+            hours: { 1: 4 },
+            priority: false,
+            done: {},
+            updatedAt: '2026-11-15T12:00:00.000Z',
+            updatedBy: 'Jared',
+            note: '',
+          },
+        ],
+        people: ['Jared'],
+      });
+    await boot();
+    switchToLineHours();
+    const bar = $('[data-lh-line="1"] [data-lh-busy]')!;
+    click(bar);
+    click($('#lhPop [data-lh-edit="poHoldModalNoCol"]')!);
+    expect(($('#lhfHold') as HTMLInputElement).disabled).toBe(true);
+    expect(($('#lhfHoldReason') as HTMLInputElement).disabled).toBe(true);
+    expect(($('#lhfHoldHint') as HTMLElement).style.display).toBe('');
+    expect($('#lhfHoldHint')!.textContent).toContain('database update (09)');
   });
 });
 

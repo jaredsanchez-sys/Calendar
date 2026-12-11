@@ -15,6 +15,8 @@ function mkItem(over: Partial<LineHoursItem> & { id: string }): LineHoursItem {
     updatedBy: over.updatedBy,
     note: over.note,
     po_status: over.po_status,
+    hold_until: over.hold_until,
+    hold_reason: over.hold_reason,
   };
 }
 
@@ -274,5 +276,33 @@ describe('poStatus — manual po_status override (always beats the calendar and 
     expect(result.status).toBe('confirmed');
     expect(result.manual).toBe(true);
     expect(result.effectiveArrival).toBeNull();
+  });
+});
+
+describe('poStatus — hold_until never affects status (auto or manual)', () => {
+  const now = laTime(2026, 11, 1, 7, 0);
+
+  it('a calendar-derived status with a hold set is unchanged by the hold', () => {
+    const ownDate = laTime(2026, 11, 5, 9, 0);
+    const withoutHold = mkItem({ id: 'hs1', name: 'SF 910', date: ownDate.toISOString() });
+    const withHold = mkItem({
+      id: 'hs2', name: 'SF 910', date: ownDate.toISOString(),
+      hold_until: laTime(2026, 11, 20, 7, 0).toISOString(), hold_reason: 'listings not live',
+    });
+    const events = [ev({ type: 'ib_tent', date: laTime(2026, 11, 30, 0, 0).toISOString(), ship: 'SF 910' })];
+    const a = poStatus(withoutHold, events, now);
+    const b = poStatus(withHold, events, now);
+    expect(b.status).toBe(a.status);
+    expect(b.effectiveArrival?.getTime()).toBe(a.effectiveArrival?.getTime());
+  });
+
+  it('a manual po_status override with a hold set is unaffected by the hold', () => {
+    const item = mkItem({
+      id: 'hs3', name: 'EA 916', date: laTime(2026, 12, 4, 7, 0).toISOString(), po_status: 'confirmed',
+      hold_until: laTime(2026, 12, 10, 7, 0).toISOString(),
+    });
+    const result = poStatus(item, [], now);
+    expect(result.status).toBe('confirmed');
+    expect(result.manual).toBe(true);
   });
 });

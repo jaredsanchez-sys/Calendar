@@ -54,6 +54,13 @@ const items = [
   { id: 'itK', name: 'HS 906', type: 'PO', date: null, l1: 0, l2: 0, l3: 0, l4: 2, priority: false, done_l1: false, done_l2: false, done_l3: false, done_l4: false, updated_by: 'Jared', updated_at: now.toISOString(), note: null, sort_order: 10, po_status: null },
   // Manual override: po_status:'confirmed' beats both the calendar and the no-date rule.
   { id: 'itL', name: 'SF 920', type: 'PO', date: '2026-11-19T15:00:00.000Z', l1: 0, l2: 0, l3: 0, l4: 1.5, priority: false, done_l1: false, done_l2: false, done_l3: false, done_l4: false, updated_by: 'Jared', updated_at: now.toISOString(), note: null, sort_order: 11, po_status: 'confirmed' },
+  // ----- Hold until (workable ≠ arrival, see lib/linehours.ts workableTime) -----
+  // A confirmed PO (matches the "EA 950" inbound event below), no hold yet — the script sets one
+  // via the inline row inputs below to exercise the "Held · until" tag + Workable label + bar start.
+  { id: 'itM', name: 'EA 950', type: 'PO', date: '2026-11-25T17:00:00.000Z', l1: 0, l2: 0, l3: 2, l4: 0, priority: false, done_l1: false, done_l2: false, done_l3: false, done_l4: false, updated_by: 'Jared', updated_at: now.toISOString(), note: null, sort_order: 12, po_status: null, hold_until: null, hold_reason: null },
+  // A hold already baked into the fixture, with hold_until before the frozen "now" — exercises the
+  // greyed "hold passed" state without any script interaction.
+  { id: 'itN', name: 'EA 951', type: 'PO', date: '2026-11-10T15:00:00.000Z', l1: 0, l2: 0, l3: 1.5, l4: 0, priority: false, done_l1: false, done_l2: false, done_l3: false, done_l4: false, updated_by: 'Jared', updated_at: now.toISOString(), note: null, sort_order: 13, po_status: null, hold_until: '2026-11-12T15:00:00.000Z', hold_reason: 'listings not live' },
 ];
 const people = [{ name: 'Jared', sort_order: 0 }];
 const events = [
@@ -61,6 +68,7 @@ const events = [
   { id: 702, type: 'inbound', date: '2026-11-19', ship: 'EA 878 TBA', po: null, l1: null, l2: null, l3: null, pallets: null, weight: null, bol: null, truck_arcs: [], shipped: false, shipped_at: null, notes: null, completed: false, linked_from: null, is_bid: false, sort_order: 1 },
   { id: 703, type: 'ib_tent', date: '2026-11-30', ship: 'SF 910', po: null, l1: null, l2: null, l3: null, pallets: null, weight: null, bol: null, truck_arcs: [], shipped: false, shipped_at: null, notes: null, completed: false, linked_from: null, is_bid: false, sort_order: 2 },
   { id: 704, type: 'inbound', date: '2026-11-18', ship: 'Heartbeat 906 -10 AM', po: null, l1: null, l2: null, l3: null, pallets: null, weight: null, bol: null, truck_arcs: [], shipped: false, shipped_at: null, notes: null, completed: false, linked_from: null, is_bid: false, sort_order: 3 },
+  { id: 705, type: 'inbound', date: '2026-11-25', ship: 'EA 950 - 9AM', po: null, l1: null, l2: null, l3: null, pallets: null, weight: null, bol: null, truck_arcs: [], shipped: false, shipped_at: null, notes: null, completed: false, linked_from: null, is_bid: false, sort_order: 4 },
 ];
 
 function json(route, body, status = 200) {
@@ -360,6 +368,50 @@ async function run() {
     // Line summary split: once a line has both confirmed and tentative incoming hours, it shows
     // "X.Xh ✓ + Y.Yh tent" instead of a single "scheduled" total.
     console.log(`desktop: line-4 summary text = "${(await page.locator('.lh-sum[data-lh-line="4"]').innerText()).replace(/\s+/g, ' ')}"`);
+
+    // ----- Hold until (workable ≠ arrival, see lib/linehours.ts workableTime) -----
+    // Placed after the po-status checks above and before the event-date-sync section (which must
+    // stay last, per its own comment above) so this can't disturb that timing-sensitive sequence.
+    await withRerenderRetry(() => pillRow('itM').scrollIntoViewIfNeeded());
+    console.log(`desktop: itM (EA 950, confirmed PO) pill before any hold = "${(await pillRow('itM').innerText()).trim()}"`);
+    const holdWorkableBefore = (await page.locator('tr.lhrow[data-id="itM"] .lhw-ready').innerText()).trim();
+    console.log(`desktop: itM Workable label before hold = "${holdWorkableBefore}"`);
+    const barDay = async (sel) => page.evaluate((s) => {
+      const el = document.querySelector(s);
+      return el ? el.closest('.lh-cell-day')?.getAttribute('data-lh-day') : null;
+    }, sel);
+    const holdBarDayBefore = await barDay('[data-lh-sole="itM"]');
+    await shot(page, 'hold-before.png');
+
+    await page.locator('tr.lhrow[data-id="itM"] [data-lh-field="hold_until"]').fill('2026-11-27T09:00');
+    await page.locator('tr.lhrow[data-id="itM"] [data-lh-field="hold_until"]').dispatchEvent('change');
+    await page.locator('tr.lhrow[data-id="itM"] [data-lh-field="hold_reason"]').fill('listings not live');
+    await page.locator('tr.lhrow[data-id="itM"] [data-lh-field="hold_reason"]').dispatchEvent('change');
+    await page.waitForTimeout(150);
+
+    const holdTag = page.locator('tr.lhrow[data-id="itM"] .lh-pill-hold');
+    const holdTagText = (await holdTag.innerText().catch(() => '')).trim();
+    assertTrue(holdTagText.includes('Held') && holdTagText.includes('listings not live'), `itM shows a "Held · until … · listings not live" tag after setting a hold (got "${holdTagText}")`);
+    assertTrue((await holdTag.getAttribute('class') || '').indexOf('lh-pill-hold-passed') === -1, 'itM\'s hold tag is not greyed (hold date is in the future)');
+    const confPillStillConfirmed = /confirmed/i.test(await pillRow('itM').innerText());
+    assertTrue(confPillStillConfirmed, 'itM\'s Confirmed pill is unchanged by setting a hold (hold never affects po_status)');
+    const holdWorkableAfter = (await page.locator('tr.lhrow[data-id="itM"] .lhw-ready').innerText()).trim();
+    assertTrue(holdWorkableAfter !== holdWorkableBefore, `itM's Workable label changed after the hold (before="${holdWorkableBefore}", after="${holdWorkableAfter}")`);
+    await shot(page, 'hold-after.png');
+
+    await withRerenderRetry(() => page.locator('[data-lh-sole="itM"]').first().scrollIntoViewIfNeeded());
+    const holdBarDayAfter = await barDay('[data-lh-sole="itM"]');
+    assertTrue(holdBarDayAfter !== holdBarDayBefore, `itM's burn-down bar moved to a later calendar day after the hold (before="${holdBarDayBefore}", after="${holdBarDayAfter}")`);
+    await shot(page, 'hold-bar-start.png');
+
+    // itN: a hold whose date has already passed stays visible, greyed, never auto-cleared.
+    const pastHoldRow = page.locator('tr.lhrow[data-id="itN"]');
+    await withRerenderRetry(() => pastHoldRow.scrollIntoViewIfNeeded());
+    const pastHoldTag = page.locator('tr.lhrow[data-id="itN"] .lh-pill-hold');
+    const pastHoldTagText = (await pastHoldTag.innerText().catch(() => '')).trim();
+    assertTrue(pastHoldTagText.includes('hold passed'), `itN's hold tag shows "hold passed" (got "${pastHoldTagText}")`);
+    assertTrue((await pastHoldTag.getAttribute('class') || '').includes('lh-pill-hold-passed'), 'itN\'s hold tag has the greyed lh-pill-hold-passed class');
+    await shot(page, 'hold-passed.png');
 
     // ----- Calendar PO event date write-through to Line Hours incoming date (see lib/eventsync.ts) -----
     // Placed last in the desktop section, after everything above, so it can't shift the

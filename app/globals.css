@@ -332,6 +332,15 @@
   .lh-pill-manual{color:var(--txt2)}
   .lh-pill-auto{background:transparent;border:none;color:var(--accent);cursor:pointer;font-size:10.5px;padding:0;text-decoration:underline}
   .lh-pill-auto:hover{color:var(--txt)}
+  .lh-pill-hold{display:inline-block;font-size:10px;font-weight:600;padding:1px 7px;border-radius:999px;background:color-mix(in srgb,var(--accent) 18%,transparent);color:var(--accent);border:1px solid var(--accent)}
+  .lh-pill-hold-passed{background:transparent;color:var(--txt3);border:1px dashed var(--txt3)}
+  .lhw-hold-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:4px}
+  .lh-dt-hold{font-size:10.5px;padding:3px 5px;max-width:148px;box-sizing:border-box}
+  .lhw-holdreason{font-size:10.5px;padding:3px 5px;max-width:140px;box-sizing:border-box}
+  .lh-dt-hold:disabled,.lhw-holdreason:disabled{opacity:.5;cursor:not-allowed}
+  .lh-hold-clear{background:transparent;border:none;color:var(--txt3);cursor:pointer;font-size:14px;padding:0 2px;line-height:1}
+  .lh-hold-clear:hover{color:var(--danger)}
+  .lh-hold-hint{color:var(--warn);font-size:10px}
   .lh-pastdue{display:inline-block;font-size:10px;font-weight:600;color:#1a1a1a;background:var(--warn);border-radius:4px;padding:0 5px;margin-top:3px}
   .lh-left{font-size:10.5px;color:var(--accent);white-space:nowrap}
   .lh-tapinfo{margin-top:10px;font-size:12.5px;color:var(--txt);background:var(--surface2);border:1px solid var(--line);border-radius:8px;padding:8px 10px;overflow-x:auto}
