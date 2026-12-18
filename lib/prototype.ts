@@ -2449,17 +2449,6 @@ $('#lhItemsTbl')?.addEventListener('input',e=>{
 });
 // A paste can carry multi-line text (e.g. copied from a spreadsheet) — clean it the same way a
 // save would, right at the paste point, so the textarea never shows more than one line.
-$('#lhItemsTbl')?.addEventListener('paste',e=>{
-  const nameEl=e.target.closest('textarea.lhw-name'); if(!nameEl)return;
-  const text=e.clipboardData?.getData('text');
-  if(text==null)return;
-  e.preventDefault();
-  const start=nameEl.selectionStart??nameEl.value.length, end=nameEl.selectionEnd??nameEl.value.length;
-  const merged=lhCleanName(nameEl.value.slice(0,start)+text+nameEl.value.slice(end));
-  nameEl.value=merged;
-  nameEl.selectionStart=nameEl.selectionEnd=merged.length;
-  lhGrowName(nameEl);
-});
 // A name is one line of text, not a paragraph — Enter (or Shift+Enter, which a textarea would
 // otherwise treat as a line break) commits the edit, same as blurring an input used to, instead
 // of inserting a newline.

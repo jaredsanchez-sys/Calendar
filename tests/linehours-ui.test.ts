@@ -235,15 +235,13 @@ describe('Line Hours tab — tables present', () => {
 
   // sync.py (main) matches OB workbooks by row name, so a stray \n/\r would quietly break that
   // match. Shift+Enter (textarea default) and a multi-line paste are the two ways one gets in —
-  // see lhCleanName / the paste & keydown listeners on #lhItemsTbl in lib/prototype.ts.
+  // see lhCleanName / the input & keydown listeners on #lhItemsTbl in lib/prototype.ts.
   describe('names never save a line break (see lhCleanName in lib/prototype.ts)', () => {
+    // A native browser paste inserts the text itself and fires 'input' (there is deliberately no
+    // paste listener: setting .value from script suppresses the 'change' that saves the row).
     function paste(el: HTMLTextAreaElement, text: string) {
-      const start = el.selectionStart ?? el.value.length;
-      const end = el.selectionEnd ?? el.value.length;
-      const ev = new Event('paste', { bubbles: true, cancelable: true });
-      Object.defineProperty(ev, 'clipboardData', { value: { getData: () => text } });
-      el.dispatchEvent(ev);
-      return { start, end };
+      el.value = text;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
     }
 
     it('pasting "EA 940\\nfoo" into an existing row\'s name saves "EA 940 foo"', async () => {
@@ -252,7 +250,6 @@ describe('Line Hours tab — tables present', () => {
       switchToLineHours();
       const nameEl = $('#lhItemsTbl [data-lh-field="name"]') as HTMLTextAreaElement;
       nameEl.value = '';
-      nameEl.selectionStart = nameEl.selectionEnd = 0;
       paste(nameEl, 'EA 940\nfoo');
       expect(nameEl.value).toBe('EA 940 foo'); // cleaned live, at the paste point
       nameEl.dispatchEvent(new Event('change', { bubbles: true }));
