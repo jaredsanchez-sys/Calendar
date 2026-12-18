@@ -1455,6 +1455,10 @@ $('#completedTbl').addEventListener('change',e=>{
 // independently of the rest of the app's data — see loadLineHours() / lhSaveItem().
 // "Edit access: same as the rest of the app" per the spec here means NOT admin-gated —
 // unlike every other tab, Line Hours inputs stay enabled for viewers too.
+// main's sync.py matches OB workbooks by row name, so a stray \n/\r (Shift+Enter or a multi-line
+// paste into the name textarea — see lhw-name below) would quietly break that match. Used before
+// every save, on render (for names already saved with a break), and on paste.
+function lhCleanName(s){return String(s==null?'':s).replace(/[\r\n]/g,' ').replace(/\s+/g,' ').trim();}
 async function loadLineHours(){
   // Line Hours lives in its own tables, loaded via its own code path — a test harness
   // (or an old deploy) mocking/missing just ../lib/db's other exports shouldn't crash
@@ -1671,7 +1675,7 @@ function renderLineHoursItems(){
     const focusBtn=`<button class="icon lh-focus-btn${focused?' lh-focus-on':''}" data-lh-focus-row title="${focused?'Clear highlight':'Highlight these hours on the board'}">◎</button>`;
     return `<tr class="lhrow lhw-${it.type.toLowerCase()}${!incoming?' lhw-st-floor':unknown?' lhw-st-unk':' lhw-st-inc'}${stale?' lh-stale':''}${allDone?' lh-done-all':''}${focused?' lh-row-active':''}" data-id="${escH(it.id)}">
       <td class="lhw-main">
-        <div class="lhw-top">${reorderCtl}${focusBtn}<textarea data-lh-field="name" rows="1" class="lhw-name" placeholder="PO #, scrape, ARC…">${escH(it.name)}</textarea></div>
+        <div class="lhw-top">${reorderCtl}${focusBtn}<textarea data-lh-field="name" rows="1" class="lhw-name" placeholder="PO #, scrape, ARC…">${escH(lhCleanName(it.name))}</textarea></div>
         <div class="lhw-badges">
           <select data-lh-field="type" class="lhw-type">${typeOpts(it.type)}</select>
           ${it.type==='PO'?`<select data-lh-field="po_status" class="lhw-postatus" ${lhPoStatusMissing?'disabled title="waiting for database update (08) — deploys automatically on merge"':'title="Arrival status: Auto follows the main calendar"'}><option value="auto"${!it.po_status?' selected':''}>Arrival: Auto</option><option value="confirmed"${it.po_status==='confirmed'?' selected':''}>Arrival: Confirmed</option><option value="tentative"${it.po_status==='tentative'?' selected':''}>Arrival: Tentative</option></select>`:''}
@@ -1715,8 +1719,16 @@ function renderLineHoursItems(){
   lhGrowAllNames();
 }
 // Full names must never clip (long shipment names like "Doodlebob (NS W1 Truck 1)" need it) — the
-// name field is a textarea sized to its content instead of a single-line input.
-function lhGrowName(el){el.style.height='auto';el.style.height=el.scrollHeight+'px';}
+// name field is a textarea sized to its content instead of a single-line input. scrollHeight never
+// includes the border, but this box is border-box, so a plain `scrollHeight+'px'` sets the height
+// one border-width short of the content — add it back so the box isn't rounded down into clipping
+// (or, on a one-line name, padded out with a visible phantom gap before .lhw-badges below it).
+function lhGrowName(el){
+  el.style.height='auto';
+  const cs=getComputedStyle(el);
+  const border=parseFloat(cs.borderTopWidth)+parseFloat(cs.borderBottomWidth);
+  el.style.height=(el.scrollHeight+border)+'px';
+}
 function lhGrowAllNames(){$$('#lhItemsTbl textarea.lhw-name').forEach(lhGrowName);}
 // "On the floor" rows in upload/manual-reorder order (see supabase/11_lh_floor_order.sql and
 // lhStampFloorOrder/lhReorderFloor below). The single source of truth for both the list section
@@ -2426,13 +2438,25 @@ $('#lhfDelete')?.addEventListener('click',()=>{
   void db.deleteLineHoursItem(id); lhCloseModal(); renderLineHoursItems(); renderLineHoursCalendar();
 });
 // Visual-only: grows the name textarea as the user types. Saving still happens on 'change' below.
+// A stray \n/\r that lands here some other way than paste (e.g. a drag-and-drop) is stripped live
+// too, so the textarea never shows more than one line — full whitespace-collapse/trim is applied
+// on save and on paste (see lhCleanName).
 $('#lhItemsTbl')?.addEventListener('input',e=>{
-  const nameEl=e.target.closest('textarea.lhw-name'); if(nameEl)lhGrowName(nameEl);
+  const nameEl=e.target.closest('textarea.lhw-name'); if(!nameEl)return;
+  if(/[\r\n]/.test(nameEl.value)){
+    const pos=nameEl.value.slice(0,nameEl.selectionStart).replace(/[\r\n]/g,' ').length;
+    nameEl.value=nameEl.value.replace(/[\r\n]/g,' ');
+    nameEl.selectionStart=nameEl.selectionEnd=pos;
+  }
+  lhGrowName(nameEl);
 });
-// A name is one line of text, not a paragraph — Enter commits the edit (same as blurring an
-// input used to) instead of inserting a newline into the textarea.
+// A paste can carry multi-line text (e.g. copied from a spreadsheet) — clean it the same way a
+// save would, right at the paste point, so the textarea never shows more than one line.
+// A name is one line of text, not a paragraph — Enter (or Shift+Enter, which a textarea would
+// otherwise treat as a line break) commits the edit, same as blurring an input used to, instead
+// of inserting a newline.
 $('#lhItemsTbl')?.addEventListener('keydown',e=>{
-  if(e.key!=='Enter'||e.shiftKey)return;
+  if(e.key!=='Enter')return;
   const nameEl=e.target.closest('textarea.lhw-name'); if(!nameEl)return;
   e.preventDefault(); nameEl.blur();
 });
@@ -2464,6 +2488,7 @@ $('#lhItemsTbl')?.addEventListener('change',e=>{
       it.type=fieldInput.value;
       if(it.type==='Current'&&!wasCurrent)lhStampFloorOrder(it); // goes to the end of the floor
     }
+    else if(f==='name')it.name=lhCleanName(fieldInput.value);
     else it[f]=fieldInput.value;
     lhTouch(it);lhSaveItem(it);renderLineHoursItems();renderLineHoursCalendar();
     return;
@@ -2529,7 +2554,7 @@ $('#lhItemsTbl')?.addEventListener('click',e=>{
   }
   const add=e.target.closest('#lhAddItemBtn');
   if(add){
-    const name=$('#lhAddName').value.trim();
+    const name=lhCleanName($('#lhAddName').value);
     if(!name){alert('Enter a name.');return;}
     const type=$('#lhAddType').value;
     const dateInputVal=$('#lhAddDate').value;

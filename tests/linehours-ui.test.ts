@@ -233,6 +233,70 @@ describe('Line Hours tab — tables present', () => {
     expect(saved.name).toBe('Renamed Long Shipment'); // same save path as any other field edit
   });
 
+  // sync.py (main) matches OB workbooks by row name, so a stray \n/\r would quietly break that
+  // match. Shift+Enter (textarea default) and a multi-line paste are the two ways one gets in —
+  // see lhCleanName / the input & keydown listeners on #lhItemsTbl in lib/prototype.ts.
+  describe('names never save a line break (see lhCleanName in lib/prototype.ts)', () => {
+    // A native browser paste inserts the text itself and fires 'input' (there is deliberately no
+    // paste listener: setting .value from script suppresses the 'change' that saves the row).
+    function paste(el: HTMLTextAreaElement, text: string) {
+      el.value = text;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+
+    it('pasting "EA 940\\nfoo" into an existing row\'s name saves "EA 940 foo"', async () => {
+      lineHoursResult = () => Promise.resolve(seedState());
+      await boot();
+      switchToLineHours();
+      const nameEl = $('#lhItemsTbl [data-lh-field="name"]') as HTMLTextAreaElement;
+      nameEl.value = '';
+      paste(nameEl, 'EA 940\nfoo');
+      expect(nameEl.value).toBe('EA 940 foo'); // cleaned live, at the paste point
+      nameEl.dispatchEvent(new Event('change', { bubbles: true }));
+      expect(dbCalls.upsertLineHoursItem).toHaveBeenCalledTimes(1);
+      const [saved] = dbCalls.upsertLineHoursItem.mock.calls[0];
+      expect(saved.name).toBe('EA 940 foo');
+    });
+
+    it('adding a new row cleans extra/trailing whitespace in the name before save (#lhAddName is a plain <input> — a real browser already strips an embedded \\n there, with no space left behind, so this covers the collapse/trim half of lhCleanName for that field)', async () => {
+      lineHoursResult = () => Promise.resolve({ items: [], people: ['Jared'] });
+      await boot();
+      switchToLineHours();
+      const addName = $('#lhAddName') as HTMLInputElement;
+      addName.value = '  EA 940   foo  ';
+      click($('#lhAddItemBtn')!);
+      expect(dbCalls.upsertLineHoursItem).toHaveBeenCalledTimes(1);
+      const [saved] = dbCalls.upsertLineHoursItem.mock.calls[0];
+      expect(saved.name).toBe('EA 940 foo');
+    });
+
+    it('Shift+Enter in the name textarea commits the edit instead of inserting a newline', async () => {
+      lineHoursResult = () => Promise.resolve(seedState());
+      await boot();
+      switchToLineHours();
+      const nameEl = $('#lhItemsTbl [data-lh-field="name"]') as HTMLTextAreaElement;
+      const blurSpy = vi.spyOn(nameEl, 'blur');
+      const ev = new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true, cancelable: true });
+      nameEl.dispatchEvent(ev);
+      expect(ev.defaultPrevented).toBe(true); // jsdom wouldn't insert a newline anyway — this is what stops a real browser from doing so
+      expect(blurSpy).toHaveBeenCalled(); // blur -> 'change' -> save, same as plain Enter
+      expect(nameEl.value).not.toContain('\n');
+    });
+
+    it('a name already stored with a newline renders on one line, with zero writes', async () => {
+      lineHoursResult = () =>
+        Promise.resolve({
+          items: [{ ...seedState().items[0], name: 'EA 940\nfoo' }],
+          people: ['Jared'],
+        });
+      await boot();
+      switchToLineHours();
+      const nameEl = $('#lhItemsTbl [data-lh-field="name"]') as HTMLTextAreaElement;
+      expect(nameEl.value).toBe('EA 940 foo');
+      expect(dbCalls.upsertLineHoursItem).not.toHaveBeenCalled(); // render must never write
+    });
+  });
+
   it('"+ Add work" modal saves a Current item and it appears on the calendar', async () => {
     lineHoursResult = () => Promise.resolve({ items: [], people: ['Jared'] });
     await boot();

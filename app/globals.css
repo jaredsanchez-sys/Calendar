@@ -173,8 +173,10 @@
   .lhw-top{display:flex;align-items:flex-start;gap:6px}
   /* Full names must never clip — a textarea (not a single-line input) that grows to fit its
      content (see lhGrowName/lhGrowAllNames), wrapping long names like "Doodlebob (NS W1 Truck 1)"
-     onto a second line instead of cutting them off. */
-  #lhItemsTbl textarea.lhw-name{flex:1;min-width:0;font:600 14px/1.3 inherit;background:transparent;border:1px solid transparent;padding:4px 6px;border-radius:6px;color:var(--txt);resize:none;overflow:hidden;white-space:pre-wrap;word-break:break-word;height:auto}
+     onto a second line instead of cutting them off. min-height:0 overrides the generic
+     textarea{min-height:54px} reset above, which otherwise floors a one-line name to ~2 lines
+     tall and leaves a phantom gap before .lhw-badges. */
+  #lhItemsTbl textarea.lhw-name{flex:1;min-width:0;font:600 14px/1.3 inherit;background:transparent;border:1px solid transparent;padding:4px 6px;border-radius:6px;color:var(--txt);resize:none;overflow:hidden;white-space:pre-wrap;word-break:break-word;height:auto;min-height:0}
   #lhItemsTbl .lhw-name:hover,#lhItemsTbl .lhw-note:hover{border-color:var(--line)}
   #lhItemsTbl .lhw-name:focus,#lhItemsTbl .lhw-note:focus{border-color:var(--accent);background:var(--surface2)}
   /* Type/arrival-status/priority badges live on their own line below the name (see lhw-badges)
