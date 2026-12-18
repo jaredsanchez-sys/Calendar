@@ -20,6 +20,8 @@ const dbCalls = {
   deleteLineHoursItem: vi.fn(),
   upsertLineHoursPerson: vi.fn(),
   deleteLineHoursPerson: vi.fn(),
+  setLineHoursItemOrder: vi.fn(),
+  updateLineHoursItemSortOrder: vi.fn(),
 };
 
 let holdColumnsMissingMock = false;
@@ -99,6 +101,14 @@ vi.mock('../lib/db', () => ({
     dbCalls.deleteLineHoursPerson(...a);
     return Promise.resolve();
   },
+  setLineHoursItemOrder: (...a: unknown[]) => {
+    dbCalls.setLineHoursItemOrder(...a);
+    return Promise.resolve();
+  },
+  updateLineHoursItemSortOrder: (...a: unknown[]) => {
+    dbCalls.updateLineHoursItemSortOrder(...a);
+    return Promise.resolve();
+  },
   isPoStatusColumnMissing: () => false,
   isHoldColumnsMissing: () => holdColumnsMissingMock,
 }));
@@ -133,6 +143,8 @@ beforeEach(() => {
   dbCalls.deleteLineHoursItem.mockClear();
   dbCalls.upsertLineHoursPerson.mockClear();
   dbCalls.deleteLineHoursPerson.mockClear();
+  dbCalls.setLineHoursItemOrder.mockClear();
+  dbCalls.updateLineHoursItemSortOrder.mockClear();
   holdColumnsMissingMock = false;
 });
 
@@ -1300,5 +1312,104 @@ describe('calendar PO event date write-through to Line Hours incoming date (see 
 
     click($('#lhAddWorkBtn')!);
     expect($('#lhfDateLbl')!.textContent).toBe('Incoming date & time');
+  });
+});
+
+describe('Line Hours tab — floor order, manual reorder, highlight (see supabase/11_lh_floor_order.sql)', () => {
+  function mkCurrent(id: string, name: string, sortOrder: number) {
+    return {
+      id,
+      name,
+      type: 'Current',
+      date: null,
+      hours: { 1: 2 },
+      priority: false,
+      done: {},
+      updatedAt: '2026-11-15T12:00:00.000Z',
+      updatedBy: 'Jared',
+      note: '',
+      sortOrder,
+    };
+  }
+
+  function seedThreeOnFloor() {
+    return {
+      // Deliberately out of sortOrder in array position, to prove rendering follows sortOrder
+      // (see lhFloorOrder in lib/prototype.ts), not array order.
+      items: [mkCurrent('c1', 'Plankton', 2), mkCurrent('c2', 'Patrick', 0), mkCurrent('c3', 'Mr Krabs', 1)],
+      people: ['Jared'],
+    };
+  }
+
+  const floorIds = () => $$('tr.lhrow.lhw-current').map((tr) => tr.dataset.id);
+
+  it('renders "On the floor" rows in sortOrder, matching the order scheduleLane queues them on the board', async () => {
+    lineHoursResult = () => Promise.resolve(seedThreeOnFloor());
+    await boot();
+    switchToLineHours();
+    expect(floorIds()).toEqual(['c2', 'c3', 'c1']);
+  });
+
+  it('moving a row down with the ▼ button reorders the list and writes sort_order only, via setLineHoursItemOrder', async () => {
+    lineHoursResult = () => Promise.resolve(seedThreeOnFloor());
+    await boot();
+    switchToLineHours();
+    expect(floorIds()).toEqual(['c2', 'c3', 'c1']);
+    click($('tr.lhrow[data-id="c2"] [data-lh-down]')!);
+    expect(floorIds()).toEqual(['c3', 'c2', 'c1']);
+    expect(dbCalls.setLineHoursItemOrder).toHaveBeenCalledTimes(1);
+    expect(dbCalls.setLineHoursItemOrder).toHaveBeenCalledWith(['c3', 'c2', 'c1']);
+    // Reorder never touches upsertLineHoursItem (a full-row write) — only the targeted order call.
+    expect(dbCalls.upsertLineHoursItem).not.toHaveBeenCalled();
+  });
+
+  it('moving the top row up with the ▲ button is a no-op', async () => {
+    lineHoursResult = () => Promise.resolve(seedThreeOnFloor());
+    await boot();
+    switchToLineHours();
+    click($('tr.lhrow[data-id="c2"] [data-lh-up]')!);
+    expect(floorIds()).toEqual(['c2', 'c3', 'c1']);
+    expect(dbCalls.setLineHoursItemOrder).not.toHaveBeenCalled();
+  });
+
+  it('flipping an item to Current stamps it onto the end of the floor queue with a single targeted sort_order write', async () => {
+    lineHoursResult = () =>
+      Promise.resolve({
+        items: [mkCurrent('cA', 'Plankton', 0), mkCurrent('cB', 'Patrick', 1), { ...mkCurrent('p1', 'SF 910', 0), type: 'PO' }],
+        people: ['Jared'],
+      });
+    await boot();
+    switchToLineHours();
+    setVal($('tr.lhrow[data-id="p1"] [data-lh-field="type"]')!, 'Current');
+    expect(dbCalls.updateLineHoursItemSortOrder).toHaveBeenCalledTimes(1);
+    expect(dbCalls.updateLineHoursItemSortOrder).toHaveBeenCalledWith('p1', 2);
+    expect(floorIds()).toEqual(['cA', 'cB', 'p1']);
+  });
+
+  it('clicking the highlight button on a work-list row toggles focus and clears on a second click', async () => {
+    lineHoursResult = () => Promise.resolve(seedThreeOnFloor());
+    await boot();
+    switchToLineHours();
+    const row = () => $('tr.lhrow[data-id="c3"]')!;
+    expect(row().classList.contains('lh-row-active')).toBe(false);
+    click(row().querySelector('[data-lh-focus-row]')!);
+    expect(row().classList.contains('lh-row-active')).toBe(true);
+    expect(($('#lhFocusBar') as HTMLElement).style.display).not.toBe('none');
+    expect($('#lhFocusBar')!.textContent).toContain('Mr Krabs');
+    click(row().querySelector('[data-lh-focus-row]')!);
+    expect(row().classList.contains('lh-row-active')).toBe(false);
+    expect(($('#lhFocusBar') as HTMLElement).style.display).toBe('none');
+  });
+
+  it('typing in a row\'s note field does not drag-reorder or toggle highlight', async () => {
+    lineHoursResult = () => Promise.resolve(seedThreeOnFloor());
+    await boot();
+    switchToLineHours();
+    const row = $('tr.lhrow[data-id="c2"]')!;
+    setVal(row.querySelector('[data-lh-field="note"]')!, 'called vendor, confirmed');
+    expect(row.classList.contains('lh-row-active')).toBe(false);
+    expect(dbCalls.setLineHoursItemOrder).not.toHaveBeenCalled();
+    expect(dbCalls.updateLineHoursItemSortOrder).not.toHaveBeenCalled();
+    expect(floorIds()).toEqual(['c2', 'c3', 'c1']);
   });
 });

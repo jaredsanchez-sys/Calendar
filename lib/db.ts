@@ -846,6 +846,7 @@ function lineHoursItemFromRow(r: LineHoursItemRow): LineHoursItem {
   // Same "missing column -> omitted key" tolerance as po_status (see isHoldColumnsMissing).
   if ('hold_until' in r) item.hold_until = r.hold_until ?? null;
   if ('hold_reason' in r) item.hold_reason = r.hold_reason ?? null;
+  item.sortOrder = Number(r.sort_order ?? 0);
   return item;
 }
 
@@ -943,6 +944,16 @@ export async function setLineHoursItemOrder(orderedIds: string[]): Promise<void>
   );
   const failed = results.find((r) => r.error);
   if (failed) throw reportWriteFailure(failed.error);
+  mirrorLocalBackupHint();
+}
+
+// Surgical write for a single row's floor position — used when a row flips to Current and is
+// stamped onto the end of the floor queue. Never a full-row upsert (see upsertLineHoursItem),
+// same stale-copy-avoidance reason as updateLineHoursItemDate.
+export async function updateLineHoursItemSortOrder(id: string, sortOrder: number): Promise<void> {
+  const sb = getSupabase();
+  const { error } = await sb.from('line_hours_items').update({ sort_order: sortOrder }).eq('id', id);
+  if (error) throw reportWriteFailure(error);
   mirrorLocalBackupHint();
 }
 

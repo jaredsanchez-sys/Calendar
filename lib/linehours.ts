@@ -40,6 +40,13 @@ export interface LineHoursItem {
   hold_until?: string | null;
   /** Optional short free-text note shown alongside the hold tag ("listings not live"). */
   hold_reason?: string | null;
+  /**
+   * Raw line_hours_items.sort_order, populated on load. Drives "On the floor" order — both the
+   * work-list section and scheduleLane's Current-item order below — so the list and the board
+   * always agree. undefined for an item that hasn't been saved yet. See
+   * supabase/11_lh_floor_order.sql for the initial upload-order backfill.
+   */
+  sortOrder?: number;
 }
 
 export type SegmentKind = 'work' | 'unconfirmed' | 'gap';
@@ -404,7 +411,12 @@ export function scheduleLane(items: LineHoursItem[], line: Line, now: Date): Seg
   const horizon = addCalendarDays(now, DEFAULT_HORIZON_DAYS);
   let cursor = new Date(now);
 
-  const currentItems = items.filter((it) => it.type === 'Current' && !isDone(it, line) && hoursFor(it, line) > 0);
+  // Current items run in floor order (sortOrder), not however they happen to sit in `items` —
+  // this is the one place the list's manual-reorder/upload-order result reaches the schedule.
+  const currentItems = items
+    .filter((it) => it.type === 'Current' && !isDone(it, line) && hoursFor(it, line) > 0)
+    .slice()
+    .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
   for (const item of currentItems) {
     const updatedAt = new Date(item.updatedAt);
     const original = hoursFor(item, line);
