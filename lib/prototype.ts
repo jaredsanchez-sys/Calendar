@@ -2100,7 +2100,10 @@ function lhFitFocusLabels(){
   }
   // Bar labels ("2.0h TENT" / "4.0h ✓"): measure for real. If the status tag doesn't fit, drop
   // the tag (the bar's own style still says confirmed vs tentative); if even the hours don't fit, drop all.
-  for(const span of document.querySelectorAll('#lhCalendar .lhb > span')){
+  // Excludes .lh-seg-lbl: that span is absolutely positioned (inset:0, full bar width) so its
+  // bounding box isn't its text width — this loop would always see it as "overflowing" and blank
+  // the sole-focus label the first loop just set (the unlabeled full bar on L2 12/21).
+  for(const span of document.querySelectorAll('#lhCalendar .lhb > span:not(.lh-seg-lbl)')){
     if(span.dataset.lhFull==null)span.dataset.lhFull=span.textContent||'';
     // The span is inline, so compare its rendered width with the bar's inner width (minus 4px padding each side).
     const bar=span.parentElement, room=bar?bar.clientWidth-8:0;

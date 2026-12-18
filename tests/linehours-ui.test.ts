@@ -644,6 +644,31 @@ describe('Line Hours tab — shipment focus & calendar mapping', () => {
     click($('#lhDaysOff')!);
     expect($('#lhOffOverlay')!.classList.contains('on')).toBe(true);
   });
+
+  // Regression for a bug where a sole-focused, single-shipment bar's hours label rendered
+  // blank in a real browser (jsdom has no layout, so it never caught this): lhFitFocusLabels'
+  // second pass measured every `.lhb > span` against the bar's width, but `.lh-seg-lbl` is
+  // `position:absolute;inset:0` — its bounding box is the whole bar, not its text, so it always
+  // looked "too wide to fit" and got blanked right after the first pass had set it correctly.
+  it('does not blank a sole-focused bar\'s hours label when `.lh-seg-lbl`\'s box is the full bar width', async () => {
+    lineHoursResult = () => Promise.resolve(seedTwoItemsSameLine());
+    await boot();
+    switchToLineHours();
+    const soleBarSelector = '[data-lh-day="2026-11-16"] [data-lh-line="2"] [data-lh-busy]';
+    click($(soleBarSelector)!);
+    const bar = $(soleBarSelector)!;
+    const lbl = bar.querySelector('.lh-seg-lbl') as HTMLElement;
+    expect(lbl).not.toBeNull();
+    expect(lbl.dataset.lhLbl).toBe('1.0h');
+    // Simulate real-browser layout: the bar is 100px wide, the label's text is a few px wide
+    // (fits easily) but its absolutely-positioned bounding box reports the full bar width.
+    Object.defineProperty(bar, 'clientWidth', { value: 100, configurable: true });
+    Object.defineProperty(lbl, 'clientWidth', { value: 40, configurable: true });
+    Object.defineProperty(lbl, 'scrollWidth', { value: 30, configurable: true });
+    lbl.getBoundingClientRect = () => ({ width: 100 }) as DOMRect;
+    window.dispatchEvent(new Event('resize'));
+    expect(lbl.textContent).toBe('1.0h');
+  });
 });
 
 describe('Line Hours tab — CONFIRMED vs TENTATIVE incoming POs (see lib/poconfirm.ts)', () => {
