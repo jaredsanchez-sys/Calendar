@@ -180,6 +180,19 @@
   .lhw-star input{display:none}
   .lhw-star:has(input:checked){color:#fbbf24;opacity:1}
   .lhw-star:hover{opacity:1}
+  /* Line Hours "On the floor" reorder + highlight controls (no admin gating — see 04_line_hours.sql RLS) */
+  .lh-drag-h{cursor:grab;color:var(--txt3);user-select:none;font-size:13px;flex:none}
+  .lh-drag-h:active{cursor:grabbing}
+  .lhw-updown{display:flex;flex-direction:column;flex:none;line-height:0}
+  .lhw-updown button{border:none;background:transparent;color:var(--txt3);cursor:pointer;font-size:9px;padding:1px 2px}
+  .lhw-updown button:hover{color:var(--txt)}
+  .lh-focus-btn{flex:none;border:none;background:transparent;color:var(--txt3);cursor:pointer;font-size:14px;line-height:1;padding:2px 4px;border-radius:6px}
+  .lh-focus-btn:hover{color:var(--txt);background:var(--surface2)}
+  .lh-focus-btn.lh-focus-on{color:var(--accent)}
+  tr.lhrow.lh-row-active td.lhw-main{box-shadow:inset 4px 0 0 var(--accent)}
+  tr.lhrow.dragging{opacity:.4}
+  tr.lhrow.drop-above td{box-shadow:inset 0 2px 0 var(--accent)}
+  tr.lhrow.drop-below td{box-shadow:inset 0 -2px 0 var(--accent)}
   #lhItemsTbl .lhw-note{display:block;width:100%;box-sizing:border-box;margin-top:2px;font-size:12px;color:var(--txt2);background:transparent;border:1px solid transparent;padding:3px 6px;border-radius:6px;text-overflow:ellipsis}
   .lhw-upd{font-size:10.5px;color:var(--txt3);padding:2px 7px 0}
   .lhw-when .lh-dt{max-width:210px}

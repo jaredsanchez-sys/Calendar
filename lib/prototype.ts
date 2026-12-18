@@ -1490,7 +1490,10 @@ function lhTouch(it){
   if(lhEditingAs)it.updatedBy=lhEditingAs;
 }
 function lhSaveItem(it){
-  const idx=lhItems.indexOf(it);
+  // Prefer the item's own sortOrder (floor order — see lhFloorOrder/lhStampFloorOrder) over its
+  // position in lhItems: lhItems isn't kept in floor order, so the array index would otherwise
+  // clobber a reorder/stamp the moment any other field on the item is edited.
+  const idx=typeof it.sortOrder==='number'?it.sortOrder:lhItems.indexOf(it);
   void db.upsertLineHoursItem(it, idx<0?lhItems.length:idx).then(()=>{
     // The save may have had to silently retry without po_status (column not migrated yet) —
     // pick that signal up so the dialog disables the control even without a reload.
@@ -1661,9 +1664,14 @@ function renderLineHoursItems(){
         <input type="number" step="0.25" min="0" data-lh-hrs="${l}" value="${h||''}" placeholder="–" aria-label="Line ${l} hours">
         <label class="lhw-dbtn" title="${d?'Done — untick to put the hours back':'Mark line '+l+' done'}"><input type="checkbox" data-lh-done="${l}" ${d?'checked':''}><span>${d?'✓ Done':'Done'}</span></label>
       </div></td>`;}).join('');
-    return `<tr class="lhrow lhw-${it.type.toLowerCase()}${!incoming?' lhw-st-floor':unknown?' lhw-st-unk':' lhw-st-inc'}${stale?' lh-stale':''}${allDone?' lh-done-all':''}" data-id="${escH(it.id)}">
+    const focused=lhFocusId===String(it.id);
+    // "On the floor" rows get drag + ↑/↓ reorder controls; incoming/unknown order is driven by
+    // workable time / arrival instead (see lhFloorOrder / the sort below).
+    const reorderCtl=!incoming?`<span class="lh-drag-h" title="Drag to reorder on the floor">⠿</span><span class="lhw-updown"><button class="icon" data-lh-up title="Move up">▲</button><button class="icon" data-lh-down title="Move down">▼</button></span>`:'';
+    const focusBtn=`<button class="icon lh-focus-btn${focused?' lh-focus-on':''}" data-lh-focus-row title="${focused?'Clear highlight':'Highlight these hours on the board'}">◎</button>`;
+    return `<tr class="lhrow lhw-${it.type.toLowerCase()}${!incoming?' lhw-st-floor':unknown?' lhw-st-unk':' lhw-st-inc'}${stale?' lh-stale':''}${allDone?' lh-done-all':''}${focused?' lh-row-active':''}" data-id="${escH(it.id)}">
       <td class="lhw-main">
-        <div class="lhw-top"><input data-lh-field="name" value="${escH(it.name)}" class="lhw-name" placeholder="PO #, scrape, ARC…">
+        <div class="lhw-top">${reorderCtl}${focusBtn}<input data-lh-field="name" value="${escH(it.name)}" class="lhw-name" placeholder="PO #, scrape, ARC…">
           <select data-lh-field="type" class="lhw-type">${typeOpts(it.type)}</select>
           ${it.type==='PO'?`<select data-lh-field="po_status" class="lhw-postatus" ${lhPoStatusMissing?'disabled title="waiting for database update (08) — deploys automatically on merge"':'title="Arrival status: Auto follows the main calendar"'}><option value="auto"${!it.po_status?' selected':''}>Arrival: Auto</option><option value="confirmed"${it.po_status==='confirmed'?' selected':''}>Arrival: Confirmed</option><option value="tentative"${it.po_status==='tentative'?' selected':''}>Arrival: Tentative</option></select>`:''}
           <label class="lhw-star" title="Priority: jump ahead of non-priority items ready at the same moment"><input type="checkbox" data-lh-field="priority" ${it.priority?'checked':''}><span>★</span></label></div>
@@ -1676,7 +1684,7 @@ function renderLineHoursItems(){
       <td class="lhw-del"><button class="icon" data-lh-delete title="Delete">✕</button></td>
     </tr>`;
   };
-  const cur=lhItems.filter(it=>it.type==='Current');
+  const cur=lhFloorOrder();
   const dated=lhItems.filter(it=>it.type!=='Current'&&lhViewItem(it,now).date)
     .map(it=>({it,t:LH.workableTime(lhViewItem(it,now),now).getTime()})).sort((x,y)=>x.t-y.t).map(x=>x.it);
   const unk=lhItems.filter(it=>it.type!=='Current'&&!lhViewItem(it,now).date);
@@ -1702,6 +1710,93 @@ function renderLineHoursItems(){
     <td></td><td class="lhw-del"><button class="icon" id="lhAddItemBtn" title="Add item" style="color:var(--ok);font-size:18px">+</button></td></tr>`;
   html+='</tbody>';
   tbl.innerHTML=html;
+  enableFloorDrag();
+}
+// "On the floor" rows in upload/manual-reorder order (see supabase/11_lh_floor_order.sql and
+// lhStampFloorOrder/lhReorderFloor below). The single source of truth for both the list section
+// above and scheduleLane's Current-item order (lib/linehours.ts), so list order == board order.
+function lhFloorOrder(){
+  return lhItems.filter(it=>it.type==='Current').slice().sort((a,b)=>(a.sortOrder??0)-(b.sortOrder??0));
+}
+// Persists a full "On the floor" reorder with one targeted sort_order write per row (never a
+// full-row upsert — see the "writes are targeted" rule in TASK.md) and re-renders the list and
+// the board together so they can never show two different orders.
+function lhReorderFloor(curInNewOrder){
+  curInNewOrder.forEach((it,i)=>{it.sortOrder=i;});
+  void db.setLineHoursItemOrder(curInNewOrder.map(it=>String(it.id)));
+  renderLineHoursItems();renderLineHoursCalendar();
+}
+function lhShiftFloor(id,dir){
+  const cur=lhFloorOrder();
+  const i=cur.findIndex(it=>String(it.id)===String(id));
+  const j=i+dir;
+  if(i<0||j<0||j>=cur.length)return;
+  [cur[i],cur[j]]=[cur[j],cur[i]];
+  lhReorderFloor(cur);
+}
+// One past every existing "On the floor" row's sort_order — the end-of-floor slot for a
+// not-yet-saved item (excludes `self` so an already-in-lhItems item doesn't count itself).
+function lhNextFloorOrder(self){
+  return lhItems.reduce((m,x)=>(x.type==='Current'&&x!==self)?Math.max(m,x.sortOrder??0):m,-1)+1;
+}
+// New Current item goes to the end of the floor queue: bumped past every other Current row's
+// sort_order with a single targeted write (never a full-row upsert).
+function lhStampFloorOrder(it){
+  it.sortOrder=lhNextFloorOrder(it);
+  void db.updateLineHoursItemSortOrder(it.id,it.sortOrder);
+}
+// ===== Drag-to-reorder "On the floor" rows (same pattern as posted/inbound, L1172/L1220) =====
+let lhFloorDragId=null;
+function enableFloorDrag(){
+  $$('#lhItemsTbl .lh-drag-h').forEach(h=>{
+    h.onmousedown=()=>{const tr=h.closest('tr.lhrow');if(tr)tr.setAttribute('draggable','true');};
+    h.onmouseup=()=>{const tr=h.closest('tr.lhrow');if(tr)tr.setAttribute('draggable','false');};
+  });
+}
+$('#lhItemsTbl')?.addEventListener('dragstart',e=>{
+  const tr=e.target.closest('tr.lhrow.lhw-current'); if(!tr)return;
+  lhFloorDragId=tr.dataset.id; tr.classList.add('dragging');
+  e.dataTransfer.effectAllowed='move';
+});
+$('#lhItemsTbl')?.addEventListener('dragover',e=>{
+  if(!lhFloorDragId)return;
+  const tr=e.target.closest('tr.lhrow.lhw-current');
+  if(!tr){e.dataTransfer.dropEffect='none';return;}
+  e.preventDefault();e.dataTransfer.dropEffect='move';
+  $$('#lhItemsTbl tr.lhrow').forEach(r=>r.classList.remove('drop-above','drop-below'));
+  const rect=tr.getBoundingClientRect();
+  const below=(e.clientY-rect.top)>rect.height/2;
+  tr.classList.add(below?'drop-below':'drop-above');
+});
+$('#lhItemsTbl')?.addEventListener('drop',e=>{
+  if(!lhFloorDragId)return;
+  const tr=e.target.closest('tr.lhrow.lhw-current');
+  const fromId=lhFloorDragId;
+  cleanupFloorDrag();
+  if(!tr)return;
+  e.preventDefault();
+  const toId=tr.dataset.id;
+  if(fromId===toId)return;
+  const rect=tr.getBoundingClientRect();
+  const below=(e.clientY-rect.top)>rect.height/2;
+  const cur=lhFloorOrder();
+  const from=cur.findIndex(it=>String(it.id)===String(fromId));
+  let to=cur.findIndex(it=>String(it.id)===String(toId));
+  if(from<0||to<0||from===to)return;
+  const[moved]=cur.splice(from,1);
+  to=cur.findIndex(it=>String(it.id)===String(toId));   // recompute after removal
+  cur.splice(below?to+1:to,0,moved);
+  lhReorderFloor(cur);
+});
+$('#lhItemsTbl')?.addEventListener('dragend',cleanupFloorDrag);
+function cleanupFloorDrag(){
+  lhFloorDragId=null;
+  $$('#lhItemsTbl tr.lhrow').forEach(r=>{r.classList.remove('dragging','drop-above','drop-below');r.removeAttribute('draggable');});
+}
+// Scroll the board (calendar) into view when a work-list row's highlight is toggled on.
+function lhScrollBoardIntoView(){
+  const el=$('#lhCalendar');
+  if(el&&el.scrollIntoView)try{el.scrollIntoView({block:'center',behavior:'smooth'});}catch(_){}
 }
 function lhDayBounds(d){
   const cfg=LH_SCHEDULE[d.weekday];
@@ -1814,11 +1909,13 @@ function lhToggleFocus(id){
   id=String(id);
   lhFocusId=lhFocusId===id?null:id;
   renderLineHoursCalendar(); // also refreshes the open Line panel's rows, see its own setTimeout
+  renderLineHoursItems();    // keeps the work list's active-row marker in sync too
 }
 function lhClearFocus(){
   if(!lhFocusId)return;
   lhFocusId=null;
   renderLineHoursCalendar();
+  renderLineHoursItems();
 }
 function lhJumpToWorkListRow(id){
   const details=document.querySelector('.lh-list');
@@ -2169,17 +2266,20 @@ function lhSaveModal(){
   const it=lhEditId?lhItems.find(x=>String(x.id)===lhEditId):null;
   if(it){
     const prevHoldUntil=it.hold_until??null, prevHoldReason=it.hold_reason??null;
+    const wasCurrent=it.type==='Current';
     it.name=name;it.type=type;it.date=dt?dt.toISOString():null;it.hours=hours;it.done=done;
     it.priority=$('#lhfPri').checked;it.note=$('#lhfNote').value;
     if(applyPoStatus)it.po_status=poStatusSel==='auto'?null:poStatusSel;
     if(applyHold){it.hold_until=holdDt?holdDt.toISOString():null;it.hold_reason=holdDt?holdReason:null;}
+    if(type==='Current'&&!wasCurrent)lhStampFloorOrder(it); // goes to the end of the floor
     lhTouch(it);lhSaveItem(it);
     if(applyHold&&(it.hold_until!==prevHoldUntil||it.hold_reason!==prevHoldReason))lhSaveHold(it);
   }else{
     const n={id:'lh'+Date.now(),name,type,date:dt?dt.toISOString():null,hours,priority:$('#lhfPri').checked,done:{},updatedAt:getNow().toISOString(),updatedBy:lhEditingAs||undefined,note:$('#lhfNote').value,po_status:applyPoStatus&&poStatusSel!=='auto'?poStatusSel:null,hold_until:applyHold&&holdDt?holdDt.toISOString():null,hold_reason:applyHold&&holdDt?holdReason:null};
+    if(type==='Current')n.sortOrder=lhNextFloorOrder(n);
     lhItems.push(n);
     // Hold update must land AFTER the insert, or it matches 0 rows and the hold is silently lost.
-    void db.upsertLineHoursItem(n, lhItems.length-1).then(()=>{if(n.hold_until)lhSaveHold(n);}).catch(()=>{});
+    void db.upsertLineHoursItem(n, n.sortOrder??(lhItems.length-1)).then(()=>{if(n.hold_until)lhSaveHold(n);}).catch(()=>{});
   }
   lhCloseModal();renderLineHoursItems();renderLineHoursCalendar();
 }
@@ -2339,6 +2439,11 @@ $('#lhItemsTbl')?.addEventListener('change',e=>{
       lhTouch(it);lhSaveHold(it);renderLineHoursItems();renderLineHoursCalendar();
       return;
     }
+    else if(f==='type'){
+      const wasCurrent=it.type==='Current';
+      it.type=fieldInput.value;
+      if(it.type==='Current'&&!wasCurrent)lhStampFloorOrder(it); // goes to the end of the floor
+    }
     else it[f]=fieldInput.value;
     lhTouch(it);lhSaveItem(it);renderLineHoursItems();renderLineHoursCalendar();
     return;
@@ -2367,6 +2472,12 @@ $('#lhItemsTbl')?.addEventListener('change',e=>{
   }
 });
 $('#lhItemsTbl')?.addEventListener('click',e=>{
+  const up=e.target.closest('[data-lh-up]');
+  if(up){lhShiftFloor(up.closest('tr.lhrow').dataset.id,-1);return;}
+  const down=e.target.closest('[data-lh-down]');
+  if(down){lhShiftFloor(down.closest('tr.lhrow').dataset.id,1);return;}
+  const focusRow=e.target.closest('[data-lh-focus-row]');
+  if(focusRow){lhToggleFocus(focusRow.closest('tr.lhrow').dataset.id);lhScrollBoardIntoView();return;}
   const openev=e.target.closest('[data-lh-openev]');
   if(openev){
     const id=+openev.dataset.lhOpenev;
@@ -2409,8 +2520,9 @@ $('#lhItemsTbl')?.addEventListener('click',e=>{
       if(!isNaN(v)&&v>0)hours[line]=v;
     });
     const newItem={id:'lh'+Date.now(),name,type,date,hours,priority:false,done:{},updatedAt:getNow().toISOString(),updatedBy:lhEditingAs||undefined,note:''};
+    if(type==='Current')newItem.sortOrder=lhNextFloorOrder(newItem);
     lhItems.push(newItem);
-    void db.upsertLineHoursItem(newItem, lhItems.length-1);
+    void db.upsertLineHoursItem(newItem, newItem.sortOrder??(lhItems.length-1));
     renderLineHoursItems();renderLineHoursCalendar();
   }
 });
