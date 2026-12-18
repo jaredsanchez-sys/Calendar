@@ -292,7 +292,11 @@
   .lhb-dim>span{visibility:hidden}
   .lh-seg{position:absolute;top:0;bottom:0;cursor:pointer}
   .lh-seg-div{border-right:1px solid rgba(0,0,0,.35)}
-  .lh-seg-dim{opacity:.15}
+  /* A dimmed slice shares the exact same line color as its focused sibling (both read
+     var(--c) off the same parent), so fading via opacity blends a color into an identical
+     color underneath and is invisible — the overlap Jared saw. Paint an opaque dark overlay
+     instead: it fades the slice toward the page background regardless of parent variant. */
+  .lh-seg-dim{background:rgba(15,17,21,.82)}
   .lh-seg-lbl{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;font-style:normal;white-space:nowrap;overflow:hidden;padding:0 3px;color:#fff;pointer-events:none}
   .lh-off-dim{opacity:.15;color:transparent;text-shadow:none}
   /* Focus mode: a focused slice/bar is always one style — solid line color, full opacity, no

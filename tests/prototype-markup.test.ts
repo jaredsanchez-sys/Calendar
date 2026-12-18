@@ -106,3 +106,20 @@ describe('tent pole markup', () => {
     expect(new Set(tentPole).size).toBe(5); // and they're distinct from each other
   });
 });
+
+describe('Line Hours focus segment dimming (see lib/prototype.ts lhSegOverlay)', () => {
+  // A dimmed `.lh-seg` sits directly on top of its parent `.lhb`, and both read the same
+  // `--c` line color — a merged bar's focused and unfocused slices are the exact same hue.
+  // Dimming via opacity on a background that's `inherit`ed (or absent) from that same-colored
+  // parent blends a color into an identical color and is invisible, which is exactly the
+  // "overlap" Jared saw between two focused shipments back to back. The fix paints an opaque
+  // overlay instead, which darkens the slice regardless of what color sits behind it.
+  it('.lh-seg-dim darkens toward the page background instead of fading an inherited, same-colored background', () => {
+    expect(css).not.toMatch(/\.lh-seg-dim\s*\{\s*opacity:/);
+    expect(css).not.toMatch(/\.lh-seg\s*\{[^}]*background:\s*inherit/);
+    const m = css.match(/\.lh-seg-dim\{([^}]*)\}/);
+    expect(m).not.toBeNull();
+    expect(m![1]).toMatch(/^background:rgba\(/);
+    expect(m![1]).not.toContain('var(--c)');
+  });
+});
