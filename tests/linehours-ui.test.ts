@@ -215,6 +215,24 @@ describe('Line Hours tab — tables present', () => {
     expect($('#lhCalendar')!.textContent).not.toMatch(/GAP/);
   });
 
+  it('long shipment names render in full (a wrapping textarea, not a clipped single-line input) and still save on edit', async () => {
+    const longName = 'Mermaid Man And Barnacle Boy Shipment #1'; // 41 chars — would clip a single-line input
+    lineHoursResult = () =>
+      Promise.resolve({
+        items: [{ ...seedState().items[0], name: longName }],
+        people: ['Jared'],
+      });
+    await boot();
+    switchToLineHours();
+    const nameEl = $('#lhItemsTbl [data-lh-field="name"]') as HTMLTextAreaElement;
+    expect(nameEl.tagName).toBe('TEXTAREA');
+    expect(nameEl.value).toBe(longName); // full value held, not truncated
+    setVal(nameEl, 'Renamed Long Shipment');
+    expect(dbCalls.upsertLineHoursItem).toHaveBeenCalledTimes(1);
+    const [saved] = dbCalls.upsertLineHoursItem.mock.calls[0];
+    expect(saved.name).toBe('Renamed Long Shipment'); // same save path as any other field edit
+  });
+
   it('"+ Add work" modal saves a Current item and it appears on the calendar', async () => {
     lineHoursResult = () => Promise.resolve({ items: [], people: ['Jared'] });
     await boot();
