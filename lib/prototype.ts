@@ -1671,7 +1671,8 @@ function renderLineHoursItems(){
     const focusBtn=`<button class="icon lh-focus-btn${focused?' lh-focus-on':''}" data-lh-focus-row title="${focused?'Clear highlight':'Highlight these hours on the board'}">◎</button>`;
     return `<tr class="lhrow lhw-${it.type.toLowerCase()}${!incoming?' lhw-st-floor':unknown?' lhw-st-unk':' lhw-st-inc'}${stale?' lh-stale':''}${allDone?' lh-done-all':''}${focused?' lh-row-active':''}" data-id="${escH(it.id)}">
       <td class="lhw-main">
-        <div class="lhw-top">${reorderCtl}${focusBtn}<input data-lh-field="name" value="${escH(it.name)}" class="lhw-name" placeholder="PO #, scrape, ARC…">
+        <div class="lhw-top">${reorderCtl}${focusBtn}<textarea data-lh-field="name" rows="1" class="lhw-name" placeholder="PO #, scrape, ARC…">${escH(it.name)}</textarea></div>
+        <div class="lhw-badges">
           <select data-lh-field="type" class="lhw-type">${typeOpts(it.type)}</select>
           ${it.type==='PO'?`<select data-lh-field="po_status" class="lhw-postatus" ${lhPoStatusMissing?'disabled title="waiting for database update (08) — deploys automatically on merge"':'title="Arrival status: Auto follows the main calendar"'}><option value="auto"${!it.po_status?' selected':''}>Arrival: Auto</option><option value="confirmed"${it.po_status==='confirmed'?' selected':''}>Arrival: Confirmed</option><option value="tentative"${it.po_status==='tentative'?' selected':''}>Arrival: Tentative</option></select>`:''}
           <label class="lhw-star" title="Priority: jump ahead of non-priority items ready at the same moment"><input type="checkbox" data-lh-field="priority" ${it.priority?'checked':''}><span>★</span></label></div>
@@ -1697,7 +1698,7 @@ function renderLineHoursItems(){
       +list.map(row).join('');
   };
   const sumAll=[1,2,3,4].map(l=>lhItems.reduce((t,it)=>t+(it.type!=='Current'&&!lhViewItem(it,now).date?0:left(it,l)),0));
-  let html='<colgroup><col style="width:300px"><col style="width:230px"><col style="width:96px"><col style="width:96px"><col style="width:96px"><col style="width:96px"><col style="width:70px"><col style="width:36px"></colgroup>';
+  let html='<colgroup><col style="width:320px"><col style="width:215px"><col style="width:96px"><col style="width:96px"><col style="width:96px"><col style="width:96px"><col style="width:70px"><col style="width:36px"></colgroup>';
   html+=`<thead><tr><th>Shipment</th><th>Arrival / start</th>${[1,2,3,4].map(l=>`<th class="lhw-lh" style="--c:var(--lh${l})"><span class="lhw-dot"></span>Line ${l}</th>`).join('')}<th class="lhw-tot">Total</th><th></th></tr></thead><tbody>`;
   html+=sec('On the floor','in work now',cur,'lhw-s-cur');
   html+=sec('Incoming','in the order they become workable',dated,'lhw-s-inc');
@@ -1711,7 +1712,12 @@ function renderLineHoursItems(){
   html+='</tbody>';
   tbl.innerHTML=html;
   enableFloorDrag();
+  lhGrowAllNames();
 }
+// Full names must never clip (long shipment names like "Doodlebob (NS W1 Truck 1)" need it) — the
+// name field is a textarea sized to its content instead of a single-line input.
+function lhGrowName(el){el.style.height='auto';el.style.height=el.scrollHeight+'px';}
+function lhGrowAllNames(){$$('#lhItemsTbl textarea.lhw-name').forEach(lhGrowName);}
 // "On the floor" rows in upload/manual-reorder order (see supabase/11_lh_floor_order.sql and
 // lhStampFloorOrder/lhReorderFloor below). The single source of truth for both the list section
 // above and scheduleLane's Current-item order (lib/linehours.ts), so list order == board order.
@@ -2415,6 +2421,17 @@ $('#lhfDelete')?.addEventListener('click',()=>{
   if(!lhEditId||!confirm('Delete this work item?'))return;
   const id=lhEditId; lhItems=lhItems.filter(x=>String(x.id)!==id);
   void db.deleteLineHoursItem(id); lhCloseModal(); renderLineHoursItems(); renderLineHoursCalendar();
+});
+// Visual-only: grows the name textarea as the user types. Saving still happens on 'change' below.
+$('#lhItemsTbl')?.addEventListener('input',e=>{
+  const nameEl=e.target.closest('textarea.lhw-name'); if(nameEl)lhGrowName(nameEl);
+});
+// A name is one line of text, not a paragraph — Enter commits the edit (same as blurring an
+// input used to) instead of inserting a newline into the textarea.
+$('#lhItemsTbl')?.addEventListener('keydown',e=>{
+  if(e.key!=='Enter'||e.shiftKey)return;
+  const nameEl=e.target.closest('textarea.lhw-name'); if(!nameEl)return;
+  e.preventDefault(); nameEl.blur();
 });
 $('#lhItemsTbl')?.addEventListener('change',e=>{
   const tr=e.target.closest('tr.lhrow'); if(!tr)return;
