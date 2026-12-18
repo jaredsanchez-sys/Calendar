@@ -1,35 +1,38 @@
-# TASK: Line Hours worklist — shipment names must never be cut off
+# TASK: Line Hours focus: tiny slices must not overlap neighbours; explain unscheduled rows
 
-The `fix/lh-name-truncation` branch is already checked out. When you're done, commit, push, and open a PR against main with `gh pr create`. Do NOT merge it.
+You're on the `fix/lh-focus-slivers` branch, based on origin/main. When you're done, commit, push, and open a PR with `gh pr create`. Do NOT merge it.
 
-## Problem (from Jared)
-In the Line Hours work list, the name gets cut off. "EA 940" already loses its final "0", so a name like "Pearl (Illy 923)" would be impossible to read. This is worst for Incoming rows, but fix it for every section.
+## Findings from main's live check (prod, writes blocked)
+On the board, 28 of 30 focused day/line slices match the scheduleLane ground truth. The 2 that fail are both 0.1h (6-minute) slices of Scrape 12.21:
+- **12/22 L3:** scheduled 10:50–10:56, but drawn 10:50–11:01.
+- **12/28 L2:** scheduled 7:00–7:06, but drawn about 7:03–7:13. That **overlaps EA 940**, which starts at 7:06.
 
-## Where
-- In `lib/prototype.ts` (~L1673), each row's name is an `<input class="lhw-name">` inside `td.lhw-main > .lhw-top`, sitting next to the reorder and focus controls.
-- In `app/globals.css` (~L174), `.lhw-name` is `flex:1; min-width:0`. A single-line input clips long text, and the controls and other flex children squeeze it.
+**Cause:** a 4px `min-width` on `.lh-seg-on`, and possibly other segment classes, stretches tiny slices. Some segment edges also sit about 3 minutes in from the 7:00 and 16:00 axis edges. The left edge looks offset, so check how the left and width percentages are computed against the day's working window.
+
+Jared's rule: the board must section each shipment's hours exactly, with no visual overlap, for EVERY shipment.
 
 ## Do
-- Show the full name on every row in all sections (On the floor, Incoming, PO, Scrape, etc.) at normal desktop widths of 1280–1920px.
-  - Good options:
-    - give the name cell more width
-    - stop other flex items stealing its space
-    - wrap long names onto a second line, e.g. an auto-growing textarea or a contenteditable, while keeping the same save behaviour
-  - Pick whichever is simplest and robust.
-  - The test cases are "Pearl (Illy 923)", "Doodlebob (NS W1 Truck 1)", "Patrick (Libman Oversize)", and a long 40-character name; all must be readable without clicking.
-- Inline name editing must keep working exactly as it does now: the same save trigger and a targeted name-only write. Check what it does today and don't change the write path.
-- Don't break the drag handle, the ↑/↓ arrows, the ◎ highlight button, note/type/priority inputs, or the add-row input.
-- Desktop only. Don't touch the board or the scheduling.
+1. **Draw every segment at its exact position.** Its left and width come from its start and end within the day's working window, with no inward offset at 7:00 or 16:00.
+   - If you keep a minimum visible width for tiny slices, it must never cover a neighbouring segment. Cap it at the gap to the next and previous segment, or use a thin marker that stays inside its true range.
+   - Correctness beats visibility: a sliver narrower than 4px is fine.
+   - Labels and tooltips are unchanged.
+2. **Rows with hours but no board segments:** HS 906, SF 910, Illy 917 and Oversize 12.31.
+   - Find out why scheduleLane gives them none. Is the date or arrival missing? Are they past the horizon? Something else?
+   - Do NOT change scheduling.
+   - Make ◎ on such a row do something honest instead of nothing. For example, the focus bar says "<name> · not on the board: <reason>", where the reason is something like "no arrival date" or "beyond the 4-week view".
+   - List the reason for each of the four in the PR body. Get them from read-only live data: use the anon `sb_publishable_` key from the arc-ops.vercel.app JS, GET only, never POST, PATCH or DELETE.
+3. Don't touch the scheduling math (lib/linehours.ts scheduleLane and lib/schedule.ts) beyond what step 2 strictly needs to *read* a reason.
 
-## Verify (required)
-- `pnpm test` all green (currently 277); add a test if one makes sense.
-- `pnpm build` passes.
-- Do a real-browser check with Playwright and the installed Chrome (channel 'chrome') against local dev, using stubbed data that has long names in Incoming and On the floor.
-  - Take screenshots at 1440px and 1280px wide.
-  - Assert that each name input/element is not clipped (scrollWidth <= clientWidth, or the equivalent for your approach).
-  - Edit a name and confirm the write payload is unchanged from before.
-  - Save the screenshots in `docs/screenshots/name-truncation/`.
-
-## PR
-- Title: "Line Hours: show full shipment names".
-- The body should be in plain English and include the test count and what the browser check showed.
+## Verify
+- `pnpm test` (currently 280). Add tests:
+  - A segment's left and width match its start and end exactly, including segments that start at 7:00 and end at 16:00.
+  - A 6-minute slice right next to another segment doesn't overlap it in pixels.
+  - ◎ on an unscheduled row shows its reason.
+- Run `pnpm build`.
+- **A Playwright check in Chrome (channel 'chrome'),** running local dev against live prod data, with every non-GET request to Supabase or /api blocked:
+  - Click ◎ on every item that has segments.
+  - For each day and line, compare the bright pixel range to scheduleLane's start and end; it must be within 1 minute.
+  - Assert there's no pixel overlap between different items on the same line and day.
+  - Assert there are 0 writes.
+  - Save the script as `scripts/verify-focus-all.mjs` and put the results table in the PR body.
+- Save screenshots of the Scrape 12.21 slices to `docs/screenshots/focus-slivers/`.
