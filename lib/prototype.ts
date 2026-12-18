@@ -1869,7 +1869,7 @@ function lhRuler(){
   return `<div class="lh-ruler">${h}</div>`;
 }
 function lhBar(cls,l,r,attrs,label,line,inner){
-  return `<div class="lhb ${cls}" style="left:${l}%;width:${Math.max(r-l,0.6)}%;--c:var(--lh${line})" ${attrs}><span>${label}</span>${inner||''}</div>`;
+  return `<div class="lhb ${cls}" style="left:${l}%;width:${Math.max(r-l,0)}%;--c:var(--lh${line})" ${attrs}><span>${label}</span>${inner||''}</div>`;
 }
 // "Fri 12/4 10:19 AM" — always with the date, so this Thu vs next Thu is never ambiguous.
 function lhFmtDate(dt){
@@ -1934,6 +1934,16 @@ function lhClearFocus(){
   lhFocusId=null;
   renderLineHoursCalendar();
   renderLineHoursItems();
+}
+// Why a row with hours entered never produced a board segment, for the focus bar's "not on the
+// board" message — reads the same state scheduleLane filters on but never changes scheduling.
+function lhUnscheduledReason(item,now){
+  const vIt=lhViewItem(item,now);
+  for(const line of [1,2,3,4]){
+    const r=LH.unscheduledReason(vIt,line,now);
+    if(r)return r;
+  }
+  return null;
 }
 function lhJumpToWorkListRow(id){
   const details=document.querySelector('.lh-list');
@@ -2096,11 +2106,13 @@ function lhChipsForDay(line,lane,d,now){
     return lhBar(cls,l,r,`data-lh-busy="${key}" ${soleItem} title="${escH(tip)}"`,label,line,seg.html+focusLbl);
   });
   // Lay bars left to right so nothing ever overlaps (a sliver can't cover its neighbour's label).
+  // A bar's position is never inflated to stay visible — correctness beats visibility, so a
+  // sliver narrower than a pixel just stays that narrow instead of pushing its neighbours over.
   const all=bars.concat(out).map(h=>{const m=h.match(/left:([\d.]+)%;width:([\d.]+)%/);return {h,l:+m[1],w:+m[2]};}).sort((a,b)=>a.l-b.l);
   let edge=0;
   const html=all.map(x=>{
     let l=Math.max(x.l,edge), w=x.w-(l-x.l);
-    if(w<0.6){if(l+0.6>100)return '';w=0.6;}
+    if(w<=0)return '';
     edge=l+w;
     const lbl=x.h.match(/<span>([^<]*)<\/span>/)[1];
     const minW=lbl==='out of work'?30:lbl.length*1.6+4;
@@ -2161,17 +2173,13 @@ function renderLineHoursCalendar(){
   if(!lhAvailable){cal.innerHTML='';$('#lhSummaries').innerHTML='';return;}
   if(lhFocusId&&!lhItems.some(it=>String(it.id)===lhFocusId))lhFocusId=null;
   const focusItem=lhFocusId?lhItems.find(it=>String(it.id)===lhFocusId):null;
-  const fb=$('#lhFocusBar');
-  if(fb){
-    if(focusItem){fb.style.display='';fb.innerHTML=`<span class="lh-focuschip">Focused: <b>${escH(focusItem.name||focusItem.type)}</b><button class="icon" data-lh-unfocus title="Exit focus (Esc)">✕</button></span>`;}
-    else{fb.style.display='none';fb.innerHTML='';}
-  }
   const now=getNow(), np=LH.laParts(now);
   const ref=lhMonthRef||{year:np.year,month:np.month};
   $('#lhWeekLabel').textContent=`${LH_MONTHS[ref.month-1]} ${ref.year}`;
   $('#lhDow').innerHTML=['Mon','Tue','Wed','Thu','Fri'].map(x=>`<div class="dow lh-dow">${x}${lhRuler()}</div>`).join('');
   const lanes={1:lhLaneData(1,now),2:lhLaneData(2,now),3:lhLaneData(3,now),4:lhLaneData(4,now)};
   lhBlockInfo={};
+  let focusInMonth=false;
   cal.innerHTML=lhMonthDays(ref.year,ref.month).map(d0=>{
     const d=lhDayBounds(d0);
     const isToday=d.year===np.year&&d.month===np.month&&d.day===np.day;
@@ -2183,11 +2191,28 @@ function renderLineHoursCalendar(){
       if(chips.focusMatch)anyMatch=true;
       return `<div class="lh-slot" data-lh-line="${line}" style="--c:var(--lh${line})"><span class="lh-ln">${line}</span>${chips.html}${lhOffBars(line,d)}</div>`;
     }).join('');
+    if(anyMatch)focusInMonth=true;
     const closed=LH.getBlackouts().filter(b=>(!b.lines.length||b.production===false)&&b.startDate<=LH.ymd(d)&&LH.ymd(d)<=(b.endDate||b.startDate));
     const offTag=closed.length?` <span class="lh-offtag" title="${escH(lhOffWhen(closed[0]))}">${escH(closed[0].label||'Closed')}</span>`:'';
     const dayDim=lhFocusId&&!anyMatch?' lh-day-dim':'';
     return `<div class="cell lh-cell-day${d.dim?' dim':''}${isToday?' today':''}${past?' lh-past':''}" data-lh-day="${d.year}-${d.month}-${d.day}"><div class="dnum">${d.month}/${d.day}${isToday?' <span class="lh-today">today</span>':''}${offTag}</div><div class="lh-tracks${dayDim}">${lhDayBackdrop(d)}${tracks}${nowLine}</div></div>`;
   }).join('');
+  const fb=$('#lhFocusBar');
+  if(fb){
+    if(!focusItem){fb.style.display='none';fb.innerHTML='';}
+    else if(focusInMonth){
+      fb.style.display='';
+      fb.innerHTML=`<span class="lh-focuschip">Focused: <b>${escH(focusItem.name||focusItem.type)}</b><button class="icon" data-lh-unfocus title="Exit focus (Esc)">✕</button></span>`;
+    }else{
+      // No segment anywhere in the displayed month: say so honestly instead of a focus chip
+      // that silently highlights nothing. lanes[] already covers the full scheduling horizon,
+      // so "scheduled outside the displayed month" and "not on the board at all" are distinct.
+      const focusInLane=[1,2,3,4].some(line=>lanes[line].some(sg=>(sg.kind==='work'||sg.kind==='unconfirmed')&&String(sg.itemId)===String(focusItem.id)));
+      const reason=focusInLane?'scheduled outside the displayed month':(lhUnscheduledReason(focusItem,now)||'not scheduled on any line');
+      fb.style.display='';
+      fb.innerHTML=`<span class="lh-focuschip lh-focuschip-empty">${escH(focusItem.name||focusItem.type)} · not on the board: ${escH(reason)}<button class="icon" data-lh-unfocus title="Exit focus (Esc)">✕</button></span>`;
+    }
+  }
   lhFitFocusLabels();
   setTimeout(()=>{if(lhPopLine){const p=$('#lhPop');if(p&&p.style.display!=='none')p.innerHTML=lhLinePlan(lhPopLine);}},0);
   $('#lhSummaries').innerHTML=[1,2,3,4].map(line=>{

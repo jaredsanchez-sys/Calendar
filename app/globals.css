@@ -279,16 +279,20 @@
   .lh-closed{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(45deg,rgba(255,255,255,.05) 0 3px,transparent 3px 7px);pointer-events:none}
   .lh-now{position:absolute;top:-2px;bottom:-2px;width:0;border-left:2px solid var(--accent);z-index:3;pointer-events:none}
   .lhb{position:absolute;top:0;bottom:0;border-radius:4px;font-size:12px;font-weight:600;line-height:24px;padding:0 4px;white-space:nowrap;overflow:hidden;text-overflow:clip;text-align:center;cursor:pointer;z-index:2;box-sizing:border-box}
-  .lhb-cur{background:color-mix(in srgb,var(--c) 30%,transparent);border:1px solid var(--c);color:var(--txt)}
+  /* These use outline (not border) for the status ring: border would change .lhb's padding
+     box, which is the containing block the inner .lh-seg slivers percentage-position against —
+     that shifted every sliver's rendered edge inward by the border width. outline-offset draws
+     the ring inset without affecting layout, so slivers stay pixel-exact to their schedule. */
+  .lhb-cur{background:color-mix(in srgb,var(--c) 30%,transparent);outline:1px solid var(--c);outline-offset:-1px;color:var(--txt)}
   .lhb-inc{background:var(--c);color:#fff}
-  .lhb-in{background:color-mix(in srgb,var(--c) 22%,transparent);border:1.5px solid var(--c);color:var(--txt)}
+  .lhb-in{background:color-mix(in srgb,var(--c) 22%,transparent);outline:1.5px solid var(--c);outline-offset:-1.5px;color:var(--txt)}
   /* Confirmed/tentative are modifiers layered on top of .lhb-in, not replacements — keeps the
      base "incoming" look (and anything already targeting .lhb-in) intact. */
-  .lhb-in.lhb-poconf{background:color-mix(in srgb,var(--c) 55%,transparent);border:1.5px solid var(--c);color:#fff}
-  .lhb-in.lhb-potent{background:color-mix(in srgb,var(--c) 9%,transparent);border:1.5px dashed var(--c);color:var(--txt)}
-  .lhb-unc{background:repeating-linear-gradient(45deg,color-mix(in srgb,var(--c) 45%,transparent) 0 4px,transparent 4px 8px);border:1px solid var(--c);color:var(--txt)}
-  .lhb-idle{border:1px dashed var(--danger);color:#fca5a5;background:rgba(239,68,68,.1)}
-  .lhb-out{border:1px dashed var(--warn);color:#fcd88a;background:rgba(245,158,11,.1)}
+  .lhb-in.lhb-poconf{background:color-mix(in srgb,var(--c) 55%,transparent);outline:1.5px solid var(--c);outline-offset:-1.5px;color:#fff}
+  .lhb-in.lhb-potent{background:color-mix(in srgb,var(--c) 9%,transparent);outline:1.5px dashed var(--c);outline-offset:-1.5px;color:var(--txt)}
+  .lhb-unc{background:repeating-linear-gradient(45deg,color-mix(in srgb,var(--c) 45%,transparent) 0 4px,transparent 4px 8px);outline:1px solid var(--c);outline-offset:-1px;color:var(--txt)}
+  .lhb-idle{outline:1px dashed var(--danger);outline-offset:-1px;color:#fca5a5;background:rgba(239,68,68,.1)}
+  .lhb-out{outline:1px dashed var(--warn);outline-offset:-1px;color:#fcd88a;background:rgba(245,158,11,.1)}
   .lhb:hover{filter:brightness(1.2);z-index:4}
   .lhb-dim{opacity:.15}
   .lhb-dim>span{visibility:hidden}
@@ -304,13 +308,14 @@
   /* Focus mode: a focused slice/bar is always one style — solid line color, full opacity, no
      border or outline box — regardless of whether it's on-floor, incoming or unconfirmed.
      Incoming gets a subtle hatch and unconfirmed keeps its stripe, both drawn over the solid fill. */
-  .lhb.lh-seg-on,.lh-seg.lh-seg-on{background:var(--c);border:none;outline:none;color:#fff;min-width:4px;z-index:3}
+  .lhb.lh-seg-on,.lh-seg.lh-seg-on{background:var(--c);border:none;outline:none;color:#fff;z-index:3}
   .lhb-in.lh-seg-on,.lhb-in .lh-seg.lh-seg-on{background-image:repeating-linear-gradient(45deg,rgba(255,255,255,.18) 0 3px,transparent 3px 7px)}
   .lhb-unc.lh-seg-on,.lhb-unc .lh-seg.lh-seg-on{background-image:repeating-linear-gradient(45deg,rgba(255,255,255,.32) 0 4px,transparent 4px 8px)}
   .lh-focusbar{margin:4px 0 10px}
   .lh-focuschip{display:inline-flex;align-items:center;gap:8px;background:var(--surface2);border:1px solid var(--accent);border-radius:999px;padding:5px 8px 5px 12px;font-size:12.5px;color:var(--txt)}
   .lh-focuschip button{border:none;background:transparent;color:var(--txt2);cursor:pointer;font-size:13px;line-height:1;padding:2px 4px}
   .lh-focuschip button:hover{color:var(--txt)}
+  .lh-focuschip-empty{border-color:var(--warn);color:var(--warn)}
   tr[data-lh-focus]{cursor:pointer}
   tr[data-lh-focus]:hover td{background:var(--surface2)}
   tr.lh-pop-row-on td{background:color-mix(in srgb,var(--accent) 14%,transparent)}

@@ -1,32 +1,38 @@
-# TASK: Line Hours names: never save line breaks
+# TASK: Line Hours focus: tiny slices must not overlap neighbours; explain unscheduled rows
 
-You're on the `fix/lh-name-newlines` branch. When you're done, commit, push, and open a PR with `gh pr create`. Do NOT merge it.
+You're on the `fix/lh-focus-slivers` branch, based on origin/main. When you're done, commit, push, and open a PR with `gh pr create`. Do NOT merge it.
 
-## Why
-PR #31 turned the Line Hours row name into a textarea. Shift+Enter, or pasting multi-line text, can now put "\n" into a name. Main's sync.py matches OB workbooks by the row name, so a stray newline would quietly break that match.
+## Findings from main's live check (prod, writes blocked)
+On the board, 28 of 30 focused day/line slices match the scheduleLane ground truth. The 2 that fail are both 0.1h (6-minute) slices of Scrape 12.21:
+- **12/22 L3:** scheduled 10:50–10:56, but drawn 10:50–11:01.
+- **12/28 L2:** scheduled 7:00–7:06, but drawn about 7:03–7:13. That **overlaps EA 940**, which starts at 7:06.
+
+**Cause:** a 4px `min-width` on `.lh-seg-on`, and possibly other segment classes, stretches tiny slices. Some segment edges also sit about 3 minutes in from the 7:00 and 16:00 axis edges. The left edge looks offset, so check how the left and width percentages are computed against the day's working window.
+
+Jared's rule: the board must section each shipment's hours exactly, with no visual overlap, for EVERY shipment.
 
 ## Do
-- Normalise every name in `lib/prototype.ts`:
-  - replace any \r or \n with a space
-  - collapse runs of whitespace into one space
-  - trim the ends
-- Apply it in three places:
-  - **On input and paste:** the textarea shows the cleaned value as you type.
-  - **Before save,** for both the existing-row save (lhSaveItem) and the add-row (#lhAddName).
-  - **On render,** so a name already stored with a newline displays on one line. Don't write anything on load.
-- Shift+Enter must not insert a newline. It should commit, the same as Enter.
-- The gap above the badges:
-  - If `lhGrowName` makes the textarea 1–2px taller than its content (a phantom extra line), fix it with a `min-height` or a height calculation that doesn't round up.
-  - Drop the `margin-top` on `.lhw-badges` if that's what causes the gap.
-  - Purely cosmetic; keep it small.
-- Don't change the save write path or payload, other than the name value being cleaned.
+1. **Draw every segment at its exact position.** Its left and width come from its start and end within the day's working window, with no inward offset at 7:00 or 16:00.
+   - If you keep a minimum visible width for tiny slices, it must never cover a neighbouring segment. Cap it at the gap to the next and previous segment, or use a thin marker that stays inside its true range.
+   - Correctness beats visibility: a sliver narrower than 4px is fine.
+   - Labels and tooltips are unchanged.
+2. **Rows with hours but no board segments:** HS 906, SF 910, Illy 917 and Oversize 12.31.
+   - Find out why scheduleLane gives them none. Is the date or arrival missing? Are they past the horizon? Something else?
+   - Do NOT change scheduling.
+   - Make ◎ on such a row do something honest instead of nothing. For example, the focus bar says "<name> · not on the board: <reason>", where the reason is something like "no arrival date" or "beyond the 4-week view".
+   - List the reason for each of the four in the PR body. Get them from read-only live data: use the anon `sb_publishable_` key from the arc-ops.vercel.app JS, GET only, never POST, PATCH or DELETE.
+3. Don't touch the scheduling math (lib/linehours.ts scheduleLane and lib/schedule.ts) beyond what step 2 strictly needs to *read* a reason.
 
 ## Verify
-- `pnpm test`, currently 278. Add tests:
-  - paste "EA 940\nfoo" → saved name "EA 940 foo"
-  - Shift+Enter adds no newline
-  - a stored name containing "\n" renders on one line with 0 writes
-- `pnpm build`.
-- A Playwright check in Chrome (channel 'chrome') on local dev with stubbed data:
-  - paste multi-line text, then check the payload name
-  - screenshot the gap fix to `docs/screenshots/name-newlines/`
+- `pnpm test` (currently 280). Add tests:
+  - A segment's left and width match its start and end exactly, including segments that start at 7:00 and end at 16:00.
+  - A 6-minute slice right next to another segment doesn't overlap it in pixels.
+  - ◎ on an unscheduled row shows its reason.
+- Run `pnpm build`.
+- **A Playwright check in Chrome (channel 'chrome'),** running local dev against live prod data, with every non-GET request to Supabase or /api blocked:
+  - Click ◎ on every item that has segments.
+  - For each day and line, compare the bright pixel range to scheduleLane's start and end; it must be within 1 minute.
+  - Assert there's no pixel overlap between different items on the same line and day.
+  - Assert there are 0 writes.
+  - Save the script as `scripts/verify-focus-all.mjs` and put the results table in the PR body.
+- Save screenshots of the Scrape 12.21 slices to `docs/screenshots/focus-slivers/`.
