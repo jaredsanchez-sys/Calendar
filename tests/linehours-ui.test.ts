@@ -1,6 +1,15 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { PROTOTYPE_BODY_HTML } from '../lib/prototype-body';
-import { laTime } from '../lib/linehours';
+import { laTime, laParts, scheduleLane, type LineHoursItem } from '../lib/linehours';
+
+// Mirrors lib/prototype.ts's lhPct/lhPctMin exactly: percent of the shared 7:00–16:00 day axis.
+const LH_AX0 = 7 * 60,
+  LH_AX1 = 16 * 60;
+function expectedPct(dt: Date) {
+  const p = laParts(dt);
+  const m = p.hour * 60 + p.minute + (p.second || 0) / 60;
+  return Math.max(0, Math.min(100, ((m - LH_AX0) / (LH_AX1 - LH_AX0)) * 100));
+}
 
 // End-to-end-ish coverage for the Line Hours tab UI, same harness style as
 // prototype-app.test.ts: boots the real prototype into jsdom with ../lib/db
@@ -686,6 +695,108 @@ describe('Line Hours tab — shipment focus & calendar mapping', () => {
     lbl.getBoundingClientRect = () => ({ width: 100 }) as DOMRect;
     window.dispatchEvent(new Event('resize'));
     expect(lbl.textContent).toBe('1.0h');
+  });
+
+  // Regression for focus slivers overlapping their neighbours: a bar's left/width must come
+  // straight from its start/end within the 7:00-16:00 day axis, with no minimum-width floor
+  // inflating it past its true position (see lhBar / lhChipsForDay in lib/prototype.ts).
+  it('a single full-day block sits at exactly 0%-100%, with no inward offset at 7:00 or 16:00', async () => {
+    const soloState = {
+      items: [
+        {
+          id: 'solo',
+          name: 'Solo Shipment',
+          type: 'Current',
+          date: null,
+          hours: { 1: 8 }, // 8 working hours == the whole Mon-Thu shift, breaks included
+          priority: false,
+          done: {},
+          updatedAt: '2026-11-15T12:00:00.000Z',
+          updatedBy: 'Jared',
+          note: '',
+        },
+      ],
+      people: ['Jared'],
+    };
+    lineHoursResult = () => Promise.resolve(soloState);
+    await boot();
+    switchToLineHours();
+    const now = new Date();
+    const segs = scheduleLane(soloState.items as unknown as LineHoursItem[], 1, now).filter((s) => s.kind !== 'gap');
+    expect(segs).toHaveLength(1);
+    expect(expectedPct(segs[0].start)).toBeCloseTo(0, 5);
+    expect(expectedPct(segs[0].end)).toBeCloseTo(100, 5);
+    const bar = $('[data-lh-day="2026-11-16"] [data-lh-line="1"] [data-lh-busy]')!;
+    expect(parseFloat(bar.style.left)).toBeCloseTo(0, 5);
+    expect(parseFloat(bar.style.left) + parseFloat(bar.style.width)).toBeCloseTo(100, 5);
+  });
+
+  it('a 6-minute slice inside a merged block sits in its exact share and never overlaps its neighbour', async () => {
+    const state = {
+      items: [
+        {
+          id: 'tiny',
+          name: 'Tiny Shipment',
+          type: 'Current',
+          date: null,
+          hours: { 1: 0.1 }, // 6 minutes
+          priority: false,
+          done: {},
+          updatedAt: '2026-11-15T12:00:00.000Z',
+          updatedBy: 'Jared',
+          note: '',
+        },
+        {
+          id: 'big',
+          name: 'Big Shipment',
+          type: 'Current',
+          date: null,
+          hours: { 1: 2 },
+          priority: false,
+          done: {},
+          updatedAt: '2026-11-15T12:00:00.000Z',
+          updatedBy: 'Jared',
+          note: '',
+        },
+      ],
+      people: ['Jared'],
+    };
+    lineHoursResult = () => Promise.resolve(state);
+    await boot();
+    switchToLineHours();
+    const now = new Date();
+    const segs = scheduleLane(state.items as unknown as LineHoursItem[], 1, now).filter((s) => s.kind !== 'gap');
+    const tinySeg = segs.find((s) => s.itemId === 'tiny')!;
+    const bigSeg = segs.find((s) => s.itemId === 'big')!;
+
+    const cell = () => $('[data-lh-day="2026-11-16"] [data-lh-line="1"]')!;
+    const composeAbs = (itemId: string) => {
+      const block = cell().querySelector('[data-lh-busy]') as HTMLElement;
+      const blockL = parseFloat(block.style.left),
+        blockW = parseFloat(block.style.width);
+      const inner = cell().querySelector(`[data-lh-seg="${itemId}"]`) as HTMLElement;
+      const l = blockL + (parseFloat(inner.style.left) / 100) * blockW;
+      const w = (parseFloat(inner.style.width) / 100) * blockW;
+      return { l, w };
+    };
+
+    const tiny = composeAbs('tiny');
+    const big = composeAbs('big');
+    expect(tiny.l).toBeCloseTo(expectedPct(tinySeg.start), 3);
+    expect(tiny.l + tiny.w).toBeCloseTo(expectedPct(tinySeg.end), 3);
+    expect(big.l).toBeCloseTo(expectedPct(bigSeg.start), 3);
+    expect(big.l + big.w).toBeCloseTo(expectedPct(bigSeg.end), 3);
+    // Touching exactly at the boundary, never overlapping.
+    expect(tiny.l + tiny.w).toBeCloseTo(big.l, 3);
+
+    // Focusing the tiny slice must not stretch it into big's territory.
+    click(cell().querySelector('[data-lh-seg="tiny"]')!);
+    expect(cell().querySelector('[data-lh-seg="tiny"]')!.classList.contains('lh-seg-on')).toBe(true);
+    const tinyFocused = composeAbs('tiny');
+    const bigFocused = composeAbs('big');
+    expect(tinyFocused.l).toBeCloseTo(expectedPct(tinySeg.start), 3);
+    expect(tinyFocused.l + tinyFocused.w).toBeCloseTo(expectedPct(tinySeg.end), 3);
+    expect(tinyFocused.l + tinyFocused.w).toBeCloseTo(bigFocused.l, 3);
   });
 });
 
@@ -1454,5 +1565,69 @@ describe('Line Hours tab — floor order, manual reorder, highlight (see supabas
     expect(dbCalls.setLineHoursItemOrder).not.toHaveBeenCalled();
     expect(dbCalls.updateLineHoursItemSortOrder).not.toHaveBeenCalled();
     expect(floorIds()).toEqual(['c2', 'c3', 'c1']);
+  });
+});
+
+describe('Line Hours tab — honest focus on rows with no board segments', () => {
+  function seedUnscheduled() {
+    return {
+      items: [
+        {
+          id: 'sf910',
+          name: 'SF 910',
+          type: 'PO',
+          date: null, // arrival unknown — scheduleLane excludes it entirely
+          hours: { 3: 1 },
+          priority: false,
+          done: {},
+          updatedAt: '2026-11-15T12:00:00.000Z',
+          updatedBy: 'Jared',
+          note: '',
+        },
+      ],
+      people: ['Jared'],
+    };
+  }
+
+  it('◎ on a row with hours but no date shows why it never made the board, instead of a silent no-op', async () => {
+    lineHoursResult = () => Promise.resolve(seedUnscheduled());
+    await boot();
+    switchToLineHours();
+    const row = () => $('tr.lhrow[data-id="sf910"]')!;
+    click(row().querySelector('[data-lh-focus-row]')!);
+    const fb = $('#lhFocusBar') as HTMLElement;
+    expect(fb.style.display).not.toBe('none');
+    expect(fb.textContent).toContain('SF 910');
+    expect(fb.textContent).toContain('not on the board');
+    expect(fb.textContent).toContain('no arrival date entered');
+    expect(fb.querySelector('.lh-focuschip-empty')).not.toBeNull();
+    // No segment anywhere on the board is marked focused — there's nothing to highlight.
+    expect($$('.lh-seg-on, .lhb.lh-seg-on').length).toBe(0);
+    // Clicking again clears it like any other focus toggle (the row was re-rendered, so re-query it).
+    click(row().querySelector('[data-lh-focus-row]')!);
+    expect(($('#lhFocusBar') as HTMLElement).style.display).toBe('none');
+  });
+
+  it('a row that is actually scheduled still gets the normal "Focused" chip, not the empty-board message', async () => {
+    lineHoursResult = () =>
+      Promise.resolve({
+        items: [
+          {
+            ...seedUnscheduled().items[0],
+            id: 'sf910b',
+            date: '2026-11-01T15:00:00.000Z',
+          },
+        ],
+        people: ['Jared'],
+      });
+    await boot();
+    switchToLineHours();
+    const row = $('tr.lhrow[data-id="sf910b"]')!;
+    click(row.querySelector('[data-lh-focus-row]')!);
+    const fb = $('#lhFocusBar') as HTMLElement;
+    expect(fb.style.display).not.toBe('none');
+    expect(fb.textContent).toContain('Focused');
+    expect(fb.textContent).not.toContain('not on the board');
+    expect(fb.querySelector('.lh-focuschip-empty')).toBeNull();
   });
 });

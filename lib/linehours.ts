@@ -484,6 +484,22 @@ export function scheduleLane(items: LineHoursItem[], line: Line, now: Date): Seg
   return segments;
 }
 
+/**
+ * Explains why an item never shows up as a segment on `line`, for display only — this reads the
+ * same state scheduleLane filters on but never changes scheduling. Returns null if the item is
+ * actually scheduled (or has no hours on this line to schedule in the first place).
+ */
+export function unscheduledReason(item: LineHoursItem, line: Line, now: Date): string | null {
+  if (item.type === 'Current') return null;
+  if (hoursFor(item, line) <= 0) return null;
+  if (isDone(item, line)) return 'marked done';
+  if (!item.date) return 'no arrival date entered';
+  const ready = workableTime(item, now);
+  const horizon = addCalendarDays(now, DEFAULT_HORIZON_DAYS);
+  if (ready >= horizon) return `beyond the ${DEFAULT_HORIZON_DAYS}-day scheduling horizon`;
+  return null;
+}
+
 /** Per-line summary: hours queued, runway (workable now), first gap. */
 export function lineSummary(items: LineHoursItem[], line: Line, now: Date): LineSummary {
   const unknownHours = items.reduce(

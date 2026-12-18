@@ -11,6 +11,8 @@ import {
   setBlackouts,
   workableTime,
   snapToWorking,
+  unscheduledReason,
+  DEFAULT_HORIZON_DAYS,
   type Blackout,
   type LineHoursItem,
 } from '../lib/linehours';
@@ -247,6 +249,54 @@ describe('arrival unknown (incoming item with no date)', () => {
     const sum = lineSummary([known, unknown], 1, now);
     expect(sum.queuedHours).toBe(2);
     expect(sum.unknownHours).toBe(5);
+  });
+});
+
+describe('unscheduledReason — explains why an item never produced a segment', () => {
+  it('no date entered: "no arrival date entered"', () => {
+    const now = laTime(2026, 1, 5, 7, 0);
+    const item = mkItem({ id: 'u', type: 'PO', date: null, hours: { 1: 5 } });
+    expect(scheduleLane([item], 1, now).some((s) => s.itemId === 'u')).toBe(false);
+    expect(unscheduledReason(item, 1, now)).toBe('no arrival date entered');
+  });
+
+  it('arrival beyond the scheduling horizon: names the horizon', () => {
+    const now = laTime(2026, 1, 5, 7, 0);
+    const farOut = laTime(2026, 1, 5 + DEFAULT_HORIZON_DAYS + 10, 7, 0);
+    const item = mkItem({ id: 'f', type: 'PO', date: farOut.toISOString(), hours: { 1: 3 } });
+    expect(scheduleLane([item], 1, now).some((s) => s.itemId === 'f')).toBe(false);
+    expect(unscheduledReason(item, 1, now)).toBe(`beyond the ${DEFAULT_HORIZON_DAYS}-day scheduling horizon`);
+  });
+
+  it('marked done on the line: "marked done"', () => {
+    const now = laTime(2026, 1, 5, 7, 0);
+    const item = mkItem({
+      id: 'd',
+      type: 'PO',
+      date: laTime(2026, 1, 1, 7, 0).toISOString(),
+      hours: { 1: 3 },
+      done: { 1: true },
+    });
+    expect(unscheduledReason(item, 1, now)).toBe('marked done');
+  });
+
+  it('no hours on this line: null (nothing to explain)', () => {
+    const now = laTime(2026, 1, 5, 7, 0);
+    const item = mkItem({ id: 'z', type: 'PO', date: null, hours: { 1: 0 } });
+    expect(unscheduledReason(item, 1, now)).toBeNull();
+  });
+
+  it('a Current item is never "unscheduled" — it always schedules immediately', () => {
+    const now = laTime(2026, 1, 5, 7, 0);
+    const item = mkItem({ id: 'c', type: 'Current', date: null, hours: { 1: 3 } });
+    expect(unscheduledReason(item, 1, now)).toBeNull();
+  });
+
+  it('actually scheduled: null', () => {
+    const now = laTime(2026, 1, 5, 7, 0);
+    const item = mkItem({ id: 'ok', type: 'PO', date: laTime(2026, 1, 1, 7, 0).toISOString(), hours: { 1: 2 } });
+    expect(scheduleLane([item], 1, now).some((s) => s.itemId === 'ok')).toBe(true);
+    expect(unscheduledReason(item, 1, now)).toBeNull();
   });
 });
 

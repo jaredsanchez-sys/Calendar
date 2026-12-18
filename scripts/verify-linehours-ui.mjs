@@ -259,14 +259,14 @@ async function run() {
     await checkNonFocusedTextHidden(page, 'desktop/solebar');
     // ...then, with the panel already open (so panel-driven reflow can't confound the measurement),
     // capture the bar's position/size relative to its track focused, and toggle focus off by
-    // clicking the same bar again (spec #5: left/top/height must stay identical; itD is itself the
-    // narrow-sliver case from spec #3, so its width is expected to floor up to ~4px when focused —
-    // a deliberate, documented exception to "nothing moves" for sub-4px slices only, not a regression).
+    // clicking the same bar again (spec #5: left/top/width/height must all stay identical — itD is
+    // the narrow-sliver case from spec #3, and its exact scheduled width is correct at any size,
+    // including sub-4px; there is no flooring exception, focus must not change geometry at all).
     const soleFocusedBox = await relBox(page, '[data-lh-sole="itD"]');
     await page.locator('#lhCalendar [data-lh-sole="itD"]').first().click();
     await page.waitForTimeout(150);
     const soleToggledOffBox = await relBox(page, '[data-lh-sole="itD"]');
-    console.log(`desktop: itD left/top/height identical focused vs toggled-off = ${soleFocusedBox.left === soleToggledOffBox.left && soleFocusedBox.top === soleToggledOffBox.top && soleFocusedBox.h === soleToggledOffBox.h}; width floors to ~4px when focused (expected for this <0.3h sliver, not a regression): focused=${soleFocusedBox.w}px unfocused=${soleToggledOffBox.w}px`);
+    console.log(`desktop: itD left/top/width/height identical focused vs toggled-off = ${soleFocusedBox.left === soleToggledOffBox.left && soleFocusedBox.top === soleToggledOffBox.top && soleFocusedBox.w === soleToggledOffBox.w && soleFocusedBox.h === soleToggledOffBox.h} (focused=${soleFocusedBox.w}px unfocused=${soleToggledOffBox.w}px)`);
     await page.locator('#lhCalendar [data-lh-sole="itD"]').first().click(); // refocus for the "Show in list" check below
     await page.waitForTimeout(100);
 
