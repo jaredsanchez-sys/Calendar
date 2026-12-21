@@ -149,6 +149,12 @@ let tplView='month';       // 'month' | 'week'
 let tplHiddenLocations=new Set();  // legend click toggles a code in/out — view filter only, never persisted
 let tplEditingPo=null;
 let tplEditingLegendCode=null;
+// ===== Line Hours archive (supabase/13_lh_archive.sql) — read-only + restore, never a delete.
+// Loaded lazily (only when the Archive panel is opened), never on page load — see
+// lhOpenArchive. An empty/missing array is shown as "nothing archived yet", never an error.
+let lhArchiveItems=[];
+let lhArchiveOpen=false;
+let lhArchiveQuery='';
 
 const $=s=>document.querySelector(s);
 const $$=s=>document.querySelectorAll(s);
@@ -1731,6 +1737,86 @@ function renderLineHoursItems(){
   enableFloorDrag();
   lhGrowAllNames();
 }
+// ===== Line Hours archive (supabase/13_lh_archive.sql) =====
+// Search matches name, note and any parsed PO number — all plain substring matches, case-insensitive.
+function lhArchiveMatches(it,q){
+  if(!q)return true;
+  const hay=`${it.name||''} ${it.note||''} ${(it.pos||[]).join(' ')}`.toLowerCase();
+  return hay.includes(q.toLowerCase());
+}
+function renderLineHoursArchive(){
+  const tbl=$('#lhArchiveTbl'); if(!tbl)return;
+  const q=lhArchiveQuery.trim();
+  const list=lhArchiveItems.filter(it=>lhArchiveMatches(it,q));
+  if(!list.length){
+    tbl.innerHTML=`<tr><td class="note" style="padding:10px 0">${lhArchiveItems.length?'No matches.':'Nothing archived yet.'}</td></tr>`;
+    return;
+  }
+  const hoursText=it=>[1,2,3,4].map(l=>it.hours&&it.hours[l]?`L${l}: ${fmtNum(it.hours[l])}`:'').filter(Boolean).join(' · ');
+  const row=it=>`<tr class="lharow" data-archive-id="${it.archiveId}">
+    <td>${escH(lhFmtDate(new Date(it.clearedAt)))}</td>
+    <td>${escH(it.name)}</td>
+    <td>${escH(it.type||'')}</td>
+    <td>${escH((it.pos||[]).join(', '))}</td>
+    <td>${escH(hoursText(it))}</td>
+    <td class="lharow-note" style="white-space:pre-wrap">${escH(it.note||'')}</td>
+    <td style="white-space:nowrap">
+      ${it.restoredAt?`<span class="note">restored ${escH(lhFmtDate(new Date(it.restoredAt)))}</span>`:`<button class="act" data-lh-archive-restore="${it.archiveId}">Restore</button>`}
+      <button class="act" data-lh-archive-copy="${it.archiveId}" title="Copy note">Copy note</button>
+    </td>
+  </tr>`;
+  tbl.innerHTML=`<thead><tr><th>Cleared</th><th>Name</th><th>Type</th><th>POs</th><th>Hours</th><th>Note</th><th></th></tr></thead><tbody>${list.map(row).join('')}</tbody>`;
+}
+// Fetches on open only — never on page load, and never again while already open (search just
+// re-filters the already-loaded list client-side; close/reopen refreshes it).
+async function lhOpenArchive(){
+  lhArchiveOpen=true;
+  const panel=$('#lhArchivePanel'); if(panel)panel.style.display='';
+  try{
+    lhArchiveItems=await db.listLineHoursArchive();
+  }catch(e){
+    console.error('failed to load Line Hours archive',e);
+    lhArchiveItems=[];
+  }
+  renderLineHoursArchive();
+}
+function lhCloseArchive(){
+  lhArchiveOpen=false;
+  const panel=$('#lhArchivePanel'); if(panel)panel.style.display='none';
+}
+$('#lhArchiveToggle')?.addEventListener('click',()=>{
+  if(lhArchiveOpen)lhCloseArchive(); else void lhOpenArchive();
+});
+$('#lhArchiveSearch')?.addEventListener('input',e=>{
+  lhArchiveQuery=e.target.value;
+  renderLineHoursArchive();
+});
+$('#lhArchiveTbl')?.addEventListener('click',e=>{
+  const restoreBtn=e.target.closest('[data-lh-archive-restore]');
+  if(restoreBtn){
+    const archiveId=Number(restoreBtn.dataset.lhArchiveRestore);
+    void (async()=>{
+      try{
+        const restored=await db.restoreLineHoursArchive(archiveId);
+        lhItems.push(restored);
+        const archived=lhArchiveItems.find(a=>a.archiveId===archiveId);
+        if(archived)archived.restoredAt=new Date().toISOString();
+        renderLineHoursItems();renderLineHoursCalendar();renderLineHoursArchive();
+      }catch(err){
+        console.error('restore from archive failed',err);
+        alert('Restore failed — see console.');
+      }
+    })();
+    return;
+  }
+  const copyBtn=e.target.closest('[data-lh-archive-copy]');
+  if(copyBtn){
+    const archiveId=Number(copyBtn.dataset.lhArchiveCopy);
+    const archived=lhArchiveItems.find(a=>a.archiveId===archiveId);
+    const text=archived?archived.note||'':'';
+    if(navigator.clipboard&&navigator.clipboard.writeText)void navigator.clipboard.writeText(text).catch(()=>{});
+  }
+});
 // Full names must never clip (long shipment names like "Doodlebob (NS W1 Truck 1)" need it) — the
 // name field is a textarea sized to its content instead of a single-line input. scrollHeight never
 // includes the border, but this box is border-box, so a plain `scrollHeight+'px'` sets the height
@@ -2471,7 +2557,7 @@ $('#lhfHold')?.addEventListener('change',lhSyncModalType);
 $('#lhfCancel')?.addEventListener('click',lhCloseModal);
 $('#lhfSave')?.addEventListener('click',lhSaveModal);
 $('#lhfDelete')?.addEventListener('click',()=>{
-  if(!lhEditId||!confirm('Delete this work item?'))return;
+  if(!lhEditId||!confirm('Clear this shipment? It moves to Archive.'))return;
   const id=lhEditId; lhItems=lhItems.filter(x=>String(x.id)!==id);
   void db.deleteLineHoursItem(id); lhCloseModal(); renderLineHoursItems(); renderLineHoursCalendar();
 });
@@ -2572,7 +2658,7 @@ $('#lhItemsTbl')?.addEventListener('click',e=>{
   if(del){
     const tr=del.closest('tr.lhrow');
     const id=tr.dataset.id;
-    if(!confirm('Delete this work item?'))return;
+    if(!confirm('Clear this shipment? It moves to Archive.'))return;
     lhItems=lhItems.filter(x=>String(x.id)!==id);
     void db.deleteLineHoursItem(id);
     renderLineHoursItems();renderLineHoursCalendar();

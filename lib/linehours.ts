@@ -527,3 +527,32 @@ export function lineSummary(items: LineHoursItem[], line: Line, now: Date): Line
     firstGap: firstGap ? { start: firstGap.start, hours: firstGap.hours } : null,
   };
 }
+
+// --- PO number parsing (supabase/13_lh_archive.sql's lh_archive_parse_pos, in JS) --------------
+// Best-effort: numbers inside parentheses, e.g. "Pearl (Illy 923)" -> ["923"], plus numbers next
+// to a "PO"/"POs" mention, e.g. "POs 941, 942" -> ["941", "942"]. A 3-4 digit number (or any 9xx
+// number) is treated as a PO; shorter tokens like the "12" / "21" in "Scrape 12.21" never match,
+// so that parses to []. Used for the archive's display column and search, never for correctness —
+// keep this in exact agreement with the SQL version's test cases (see LH_ARCHIVE_SPEC.md).
+const PO_NUM_RE = /\b(9\d{2}|\d{3,4})\b/;
+const PO_MENTION_RE = /\bPOs?\b[:#.]?\s*((?:9\d{2}|\d{3,4})(?:\s*(?:,|&|and)\s*(?:9\d{2}|\d{3,4}))*)/gi;
+
+function extractPoNumbers(text: string, found: Set<string>): void {
+  const re = new RegExp(PO_NUM_RE.source, 'g');
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text))) found.add(m[1]);
+}
+
+export function parsePOs(name?: string | null, note?: string | null): string[] {
+  const text = `${name ?? ''} ${note ?? ''}`;
+  const found = new Set<string>();
+
+  const parenRe = /\(([^)]*)\)/g;
+  let m: RegExpExecArray | null;
+  while ((m = parenRe.exec(text))) extractPoNumbers(m[1], found);
+
+  while ((m = PO_MENTION_RE.exec(text))) extractPoNumbers(m[1], found);
+  PO_MENTION_RE.lastIndex = 0; // global regexes retain lastIndex between calls — reset for the next invocation
+
+  return Array.from(found);
+}
