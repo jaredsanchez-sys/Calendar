@@ -12,6 +12,7 @@ import {
   workableTime,
   snapToWorking,
   unscheduledReason,
+  parsePOs,
   DEFAULT_HORIZON_DAYS,
   type Blackout,
   type LineHoursItem,
@@ -430,5 +431,36 @@ describe('blackouts — days off, holidays, partial days', () => {
     setBlackouts([bo({ startDate: '2026-01-06', endDate: '2026-01-08' })]);
     expect(workingMinutesElapsed(laTime(2026, 1, 5, 16, 0), laTime(2026, 1, 9, 7, 0), 3)).toBe(0);
     expect(addWorkingMinutes(laTime(2026, 1, 5, 15, 0), 120, 3).getTime()).toBe(laTime(2026, 1, 9, 8, 0).getTime());
+  });
+});
+
+describe('parsePOs — must agree with supabase/13_lh_archive.sql\'s lh_archive_parse_pos', () => {
+  it('pulls a PO number out of parentheses', () => {
+    expect(parsePOs('Pearl (Illy 923)', null)).toEqual(['923']);
+  });
+
+  it('a 2-digit token like the date in "Scrape 12.21" is never a PO', () => {
+    expect(parsePOs('Scrape 12.21', null)).toEqual([]);
+  });
+
+  it('a "POs 941, 942" mention in the note yields both numbers', () => {
+    expect(new Set(parsePOs('Mystery shipment', 'POs 941, 942'))).toEqual(new Set(['941', '942']));
+  });
+
+  it('a single "PO 1234" mention', () => {
+    expect(parsePOs('Krabby Patty', 'PO 1234')).toEqual(['1234']);
+  });
+
+  it('dedupes a number mentioned in both name and note', () => {
+    expect(parsePOs('Pearl (923)', 'PO 923')).toEqual(['923']);
+  });
+
+  it('no parens, no PO mention: nothing parsed even if a 3-digit number is present', () => {
+    expect(parsePOs('Floor queue item 123', null)).toEqual([]);
+  });
+
+  it('handles null/undefined name and note', () => {
+    expect(parsePOs(undefined, undefined)).toEqual([]);
+    expect(parsePOs(null, null)).toEqual([]);
   });
 });

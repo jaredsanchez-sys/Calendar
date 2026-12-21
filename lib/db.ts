@@ -971,6 +971,122 @@ export async function deleteLineHoursPerson(name: string): Promise<void> {
   mirrorLocalBackupHint();
 }
 
+// ----- Line Hours archive (supabase/13_lh_archive.sql) -----
+// Every delete from line_hours_items is copied here FIRST by a `before delete` DB trigger — the
+// app never writes a delete to this table itself, and there is no delete function for it here.
+// Read-only (listLineHoursArchive) plus one write (restoreLineHoursArchive), which only ever
+// inserts into line_hours_items and marks the archive row restored — it never removes the row.
+
+interface LineHoursArchiveRow {
+  archive_id: number;
+  item_id: string;
+  name: string;
+  type: string | null;
+  date: string | null;
+  l1: number;
+  l2: number;
+  l3: number;
+  l4: number;
+  done_l1: boolean;
+  done_l2: boolean;
+  done_l3: boolean;
+  done_l4: boolean;
+  priority: boolean;
+  note: string | null;
+  po_status: string | null;
+  row_json: Record<string, unknown>;
+  pos: string[] | null;
+  cleared_at: string;
+  cleared_by: string | null;
+  restored_at: string | null;
+}
+
+export interface LineHoursArchiveItem {
+  archiveId: number;
+  itemId: string;
+  name: string;
+  type: LineHoursItem['type'] | null;
+  date: string | null;
+  hours: Partial<Record<Line, number>>;
+  done: Partial<Record<Line, boolean>>;
+  priority: boolean;
+  note: string | null;
+  poStatus: 'confirmed' | 'tentative' | null;
+  pos: string[];
+  clearedAt: string;
+  clearedBy: string | null;
+  restoredAt: string | null;
+  rowJson: Record<string, unknown>;
+}
+
+function archiveItemFromRow(r: LineHoursArchiveRow): LineHoursArchiveItem {
+  return {
+    archiveId: r.archive_id,
+    itemId: r.item_id,
+    name: r.name ?? '',
+    type: (r.type as LineHoursItem['type'] | null) ?? null,
+    date: r.date,
+    hours: { 1: Number(r.l1 ?? 0), 2: Number(r.l2 ?? 0), 3: Number(r.l3 ?? 0), 4: Number(r.l4 ?? 0) },
+    done: { 1: !!r.done_l1, 2: !!r.done_l2, 3: !!r.done_l3, 4: !!r.done_l4 },
+    priority: !!r.priority,
+    note: r.note ?? null,
+    poStatus: (r.po_status as 'confirmed' | 'tentative' | null) ?? null,
+    pos: r.pos ?? [],
+    clearedAt: r.cleared_at,
+    clearedBy: r.cleared_by ?? null,
+    restoredAt: r.restored_at ?? null,
+    rowJson: r.row_json ?? {},
+  };
+}
+
+// Read-only. A missing table (migration 13 not applied yet) is treated the same as "nothing
+// archived yet" — the Archive panel shows its empty state, never an error, same tolerance as
+// LineHoursTablesMissingError gives the rest of the tab for 04.
+export async function listLineHoursArchive(): Promise<LineHoursArchiveItem[]> {
+  const sb = getSupabase();
+  const { data, error } = await sb.from('line_hours_archive').select('*').order('cleared_at', { ascending: false });
+  if (error) {
+    if (isMissingTableError(error)) return [];
+    throw error;
+  }
+  return ((data as LineHoursArchiveRow[] | null) || []).map(archiveItemFromRow);
+}
+
+// Puts an archived row back into line_hours_items (same id, or a fresh one if that id is taken by
+// a newer row), then marks the archive row restored — a targeted update, never a delete. The
+// restored row is reconstructed from row_json (the full original row, see the trigger in
+// 13_lh_archive.sql) so any column added after the row was archived still comes back correctly.
+export async function restoreLineHoursArchive(archiveId: number): Promise<LineHoursItem> {
+  const sb = getSupabase();
+  const { data: archiveData, error: fetchErr } = await sb
+    .from('line_hours_archive')
+    .select('*')
+    .eq('archive_id', archiveId)
+    .maybeSingle();
+  if (fetchErr) throw reportWriteFailure(fetchErr);
+  if (!archiveData) throw new Error(`Archive row ${archiveId} not found`);
+  const archived = archiveData as LineHoursArchiveRow;
+  const original = (archived.row_json || {}) as Record<string, unknown>;
+
+  const originalId = String(original.id ?? archived.item_id);
+  const { data: existing, error: checkErr } = await sb.from('line_hours_items').select('id').eq('id', originalId).maybeSingle();
+  if (checkErr) throw reportWriteFailure(checkErr);
+  const id = existing ? `${originalId}-restored-${Date.now()}` : originalId;
+
+  const insertRow = { ...original, id, updated_at: new Date().toISOString() } as LineHoursItemRow;
+  const { error: insertErr } = await sb.from('line_hours_items').insert(insertRow);
+  if (insertErr) throw reportWriteFailure(insertErr);
+
+  const { error: markErr } = await sb
+    .from('line_hours_archive')
+    .update({ restored_at: new Date().toISOString() })
+    .eq('archive_id', archiveId);
+  if (markErr) throw reportWriteFailure(markErr);
+
+  mirrorLocalBackupHint();
+  return lineHoursItemFromRow(insertRow);
+}
+
 // ----- Line Hours blackouts (supabase/05_line_hours_blackouts.sql) -----
 interface LineHoursBlackoutRow {
   id: string;

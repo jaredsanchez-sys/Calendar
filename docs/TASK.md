@@ -1,38 +1,53 @@
-# TASK: Line Hours focus: tiny slices must not overlap neighbours; explain unscheduled rows
+# TASK: Line Hours — archive cleared shipments (never lose a row)
 
-You're on the `fix/lh-focus-slivers` branch, based on origin/main. When you're done, commit, push, and open a PR with `gh pr create`. Do NOT merge it.
+You're on `feature/lh-archive`, cut from main bec134f. When done: commit (include docs/LH_ARCHIVE_SPEC.md), push, open a PR with `gh pr create`. Do NOT merge. Do NOT push to main. Do not touch the `feature/tpl-inbound` branch.
 
-## Findings from main's live check (prod, writes blocked)
-On the board, 28 of 30 focused day/line slices match the scheduleLane ground truth. The 2 that fail are both 0.1h (6-minute) slices of Scrape 12.21:
-- **12/22 L3:** scheduled 10:50–10:56, but drawn 10:50–11:01.
-- **12/28 L2:** scheduled 7:00–7:06, but drawn about 7:03–7:13. That **overlaps EA 940**, which starts at 7:06.
+**The full approved spec is `docs/LH_ARCHIVE_SPEC.md`. Read it first; it wins wherever this file differs.**
 
-**Cause:** a 4px `min-width` on `.lh-seg-on`, and possibly other segment classes, stretches tiny slices. Some segment edges also sit about 3 minutes in from the 7:00 and 16:00 axis edges. The left edge looks offset, so check how the left and width percentages are computed against the day's working window.
-
-Jared's rule: the board must section each shipment's hours exactly, with no visual overlap, for EVERY shipment.
-
-## Do
-1. **Draw every segment at its exact position.** Its left and width come from its start and end within the day's working window, with no inward offset at 7:00 or 16:00.
-   - If you keep a minimum visible width for tiny slices, it must never cover a neighbouring segment. Cap it at the gap to the next and previous segment, or use a thin marker that stays inside its true range.
-   - Correctness beats visibility: a sliver narrower than 4px is fine.
-   - Labels and tooltips are unchanged.
-2. **Rows with hours but no board segments:** HS 906, SF 910, Illy 917 and Oversize 12.31.
-   - Find out why scheduleLane gives them none. Is the date or arrival missing? Are they past the horizon? Something else?
-   - Do NOT change scheduling.
-   - Make ◎ on such a row do something honest instead of nothing. For example, the focus bar says "<name> · not on the board: <reason>", where the reason is something like "no arrival date" or "beyond the 4-week view".
-   - List the reason for each of the four in the PR body. Get them from read-only live data: use the anon `sb_publishable_` key from the arc-ops.vercel.app JS, GET only, never POST, PATCH or DELETE.
-3. Don't touch the scheduling math (lib/linehours.ts scheduleLane and lib/schedule.ts) beyond what step 2 strictly needs to *read* a reason.
+## Build
+1. **Migration `supabase/13_lh_archive.sql`**: number 12 is reserved for tpl_inbound on another branch, so don't create 12.
+   - Make it idempotent and match the style of 04–11: `create table if not exists`, `create or replace function`, `drop trigger if exists` then create.
+   - Create the `line_hours_archive` table with the columns from the spec, plus `restored_at timestamptz` (null until restored).
+   - Add a `before delete on line_hours_items for each row` trigger that inserts the full row: `row_json = to_jsonb(old)`, `pos` parsed in SQL (best effort), and `cleared_by` from `old.updated_by` if that column exists (check schema). It must `return old`.
+   - Add the indexes and the same RLS/grant pattern as the other LH tables.
+   - Optional nice-to-have: import from `snapshots` only if it's cheap and safe; otherwise skip it and say so in the PR.
+2. **PO parse in JS too** (`lib/linehours.ts` or a small new module), for display and search. It must agree with the SQL version on the test cases:
+   - "Pearl (Illy 923)" → [923]
+   - "Scrape 12.21" → []
+   - plus a note like "POs 941, 942".
+3. **Data layer** in `lib/db.ts`:
+   - `listLineHoursArchive()`, read-only.
+   - `restoreLineHoursArchive(archiveId)`:
+     - Insert into line_hours_items using the same id, or a new id if that one is taken.
+     - Then do a targeted `.update({restored_at})` on the archive row.
+   - No deletes on the archive, anywhere.
+4. **UI**, Line Hours tab only:
+   - Add an Archive toggle next to the work list header. The list is newest first and has the spec's columns.
+   - Add a search box matching name, note and PO.
+   - Add Restore and Copy note actions.
+   - Show restored rows with "restored <date>".
+   - Change the clear confirm text to exactly "Clear this shipment? It moves to Archive." on every clear path. Clearing behaviour is otherwise unchanged.
+   - If the archive table is missing or empty, show an empty state, not an error.
+   - **Zero writes on page load or when opening the Archive.**
 
 ## Verify
-- `pnpm test` (currently 280). Add tests:
-  - A segment's left and width match its start and end exactly, including segments that start at 7:00 and end at 16:00.
-  - A 6-minute slice right next to another segment doesn't overlap it in pixels.
-  - ◎ on an unscheduled row shows its reason.
-- Run `pnpm build`.
-- **A Playwright check in Chrome (channel 'chrome'),** running local dev against live prod data, with every non-GET request to Supabase or /api blocked:
-  - Click ◎ on every item that has segments.
-  - For each day and line, compare the bright pixel range to scheduleLane's start and end; it must be within 1 minute.
-  - Assert there's no pixel overlap between different items on the same line and day.
-  - Assert there are 0 writes.
-  - Save the script as `scripts/verify-focus-all.mjs` and put the results table in the PR body.
-- Save screenshots of the Scrape 12.21 slices to `docs/screenshots/focus-slivers/`.
+- `pnpm test` must pass; it's currently ~294 tests. Add tests for:
+  - each UI clear path calls the delete and shows the new confirm text
+  - PO parse cases
+  - restore round trip, covering both the id-free and id-taken cases, with the exact write payload keys
+  - archive search
+  - 0 writes on load and on opening the archive
+- **Trigger test against real Postgres semantics.** Add `@electric-sql/pglite` as a devDependency (no global or system installs). Run `04_line_hours.sql` through `13_lh_archive.sql` in order. Then raw-SQL delete a row, assert the archive row exists with matching name/note/hours/row_json/pos, and assert `return old` really deleted the item.
+  - If pglite can't run the earlier migrations as written (for example the Supabase-specific roles), stub those roles in the test setup. Don't edit old migrations.
+- `pnpm build`.
+- Playwright in Chrome (channel 'chrome') on local dev with stubbed data, all writes intercepted:
+  - clear a row and check the confirm text
+  - open Archive and search by PO
+  - Restore and check the payloads
+  - assert 0 writes on load
+  - save screenshots to `docs/screenshots/lh-archive/`
+- In the PR body: a short summary, the test count, and the screenshots list.
+
+## Boundaries
+- Desktop only. No secrets or .env in commits.
+- Don't change scheduling math, other tabs, or existing migrations.
