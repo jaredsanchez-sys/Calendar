@@ -1,0 +1,234 @@
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+
+// Every 3PL Inbound edit must be a targeted `.update({changed fields}).eq('po', po)` (or
+// `.eq('code', code)` for the legend) — never a full-row upsert. These tests pin the exact
+// payload keys for each edit path, and that a missing table / empty result is treated as an
+// empty state rather than an error.
+
+type Row = Record<string, unknown>;
+const updateCalls: Array<{ table: string; row: Row; eqCol: string; eqVal: unknown; selected: boolean }> = [];
+const insertCalls: Array<{ table: string; row: Row }> = [];
+let rejectError: unknown = null;
+let itemsTableError: unknown = null;
+let locationsTableError: unknown = null;
+let items: Row[] = [];
+let locations: Row[] = [];
+
+function makeTable(name: string) {
+  const q: Record<string, any> = {
+    update(row: Row) {
+      const call = { table: name, row, eqCol: '', eqVal: undefined as unknown, selected: false };
+      updateCalls.push(call);
+      const chain = {
+        eq(col: string, val: unknown) {
+          call.eqCol = col;
+          call.eqVal = val;
+          return {
+            ...chain,
+            select(_cols?: string) {
+              call.selected = true;
+              const error = name === 'tpl_locations' ? rejectError : rejectError;
+              const data = error ? null : locations.filter((l) => l.code === val);
+              return Promise.resolve({ data, error });
+            },
+            then(onOk: (v: unknown) => unknown, onErr?: (e: unknown) => unknown) {
+              return Promise.resolve({ data: null, error: rejectError }).then(onOk, onErr);
+            },
+          };
+        },
+      };
+      return chain;
+    },
+    insert(row: Row) {
+      insertCalls.push({ table: name, row });
+      return Promise.resolve({ data: null, error: rejectError });
+    },
+    select() {
+      return q;
+    },
+    order() {
+      return q;
+    },
+    then(onOk: (v: unknown) => unknown, onErr?: (e: unknown) => unknown) {
+      const error = name === 'tpl_inbound' ? itemsTableError : name === 'tpl_locations' ? locationsTableError : null;
+      const data = name === 'tpl_inbound' ? items : name === 'tpl_locations' ? locations : [];
+      return Promise.resolve({ data: error ? null : data, error }).then(onOk, onErr);
+    },
+  };
+  return q;
+}
+
+vi.mock('../lib/supabase', () => ({
+  getSupabase: () => ({
+    from: (name: string) => makeTable(name),
+  }),
+}));
+
+import {
+  loadTplInboundData,
+  updateTplInboundDate,
+  updateTplInboundType,
+  updateTplInboundLocation,
+  updateTplInboundNote,
+  updateTplInboundManual,
+  saveTplLocation,
+} from '../lib/db';
+
+beforeEach(() => {
+  updateCalls.length = 0;
+  insertCalls.length = 0;
+  rejectError = null;
+  itemsTableError = null;
+  locationsTableError = null;
+  items = [];
+  locations = [];
+});
+
+describe('updateTplInboundDate', () => {
+  it('writes exactly arrival_date/updated_by/updated_at, filtered by po', async () => {
+    await updateTplInboundDate('945', '2026-12-30', 'Jared', '2026-12-21T12:00:00.000Z');
+    expect(updateCalls).toHaveLength(1);
+    const call = updateCalls[0];
+    expect(call.table).toBe('tpl_inbound');
+    expect(Object.keys(call.row).sort()).toEqual(['arrival_date', 'updated_at', 'updated_by']);
+    expect(call.row).toEqual({ arrival_date: '2026-12-30', updated_by: 'Jared', updated_at: '2026-12-21T12:00:00.000Z' });
+    expect(call.eqCol).toBe('po');
+    expect(call.eqVal).toBe('945');
+  });
+});
+
+describe('updateTplInboundType — the Mark Confirmed / Mark Tentative toggle', () => {
+  it('writes exactly type/updated_by/updated_at', async () => {
+    await updateTplInboundType('945', 'confirmed', 'Jared', '2026-12-21T12:00:00.000Z');
+    const call = updateCalls[0];
+    expect(Object.keys(call.row).sort()).toEqual(['type', 'updated_at', 'updated_by']);
+    expect(call.row.type).toBe('confirmed');
+  });
+
+  it('never writes any other field when flipping back to tentative', async () => {
+    await updateTplInboundType('945', 'tentative', 'Jared', '2026-12-21T12:00:00.000Z');
+    const call = updateCalls[0];
+    expect(call.row).toEqual({ type: 'tentative', updated_by: 'Jared', updated_at: '2026-12-21T12:00:00.000Z' });
+  });
+});
+
+describe('updateTplInboundLocation — manual override', () => {
+  it('writes exactly location_code/updated_by/updated_at', async () => {
+    await updateTplInboundLocation('945', 'ABFTWORTH', 'Jared', '2026-12-21T12:00:00.000Z');
+    const call = updateCalls[0];
+    expect(Object.keys(call.row).sort()).toEqual(['location_code', 'updated_at', 'updated_by']);
+    expect(call.row.location_code).toBe('ABFTWORTH');
+  });
+});
+
+describe('updateTplInboundNote', () => {
+  it('writes exactly note/updated_by/updated_at', async () => {
+    await updateTplInboundNote('945', 'called supplier, confirmed pickup Tue', 'Jared', '2026-12-21T12:00:00.000Z');
+    const call = updateCalls[0];
+    expect(Object.keys(call.row).sort()).toEqual(['note', 'updated_at', 'updated_by']);
+  });
+});
+
+describe('updateTplInboundManual — pickup ref / pallets / weight / pallet dims, filled by hand', () => {
+  it('writes only the field(s) actually passed', async () => {
+    await updateTplInboundManual('945', { pickupRef: 'PU-10293' }, 'Jared', '2026-12-21T12:00:00.000Z');
+    expect(Object.keys(updateCalls[0].row).sort()).toEqual(['pickup_ref', 'updated_at', 'updated_by']);
+    expect(updateCalls[0].row.pickup_ref).toBe('PU-10293');
+  });
+
+  it('writes several at once when several are passed, and nothing else', async () => {
+    await updateTplInboundManual(
+      '945',
+      { pallets: 2, weightLb: 1800, palletDims: '48x40x48' },
+      'Jared',
+      '2026-12-21T12:00:00.000Z'
+    );
+    const row = updateCalls[0].row;
+    expect(Object.keys(row).sort()).toEqual(['pallet_dims', 'pallets', 'updated_at', 'updated_by', 'weight_lb']);
+    expect(row).toMatchObject({ pallets: 2, weight_lb: 1800, pallet_dims: '48x40x48' });
+  });
+});
+
+describe('saveTplLocation — legend edit saves only that row', () => {
+  it('updates name/color for an existing code', async () => {
+    locations = [{ code: 'TQL', name: 'TQL Cross-Dock', color: '#2a9d8f' }];
+    await saveTplLocation('TQL', { color: '#123456' });
+    expect(updateCalls).toHaveLength(1);
+    expect(updateCalls[0].table).toBe('tpl_locations');
+    expect(updateCalls[0].row).toEqual({ color: '#123456' });
+    expect(updateCalls[0].eqCol).toBe('code');
+    expect(updateCalls[0].eqVal).toBe('TQL');
+    expect(insertCalls).toHaveLength(0);
+  });
+
+  it('inserts a new row when the code has no legend entry yet (a new 3PL the feed surfaced)', async () => {
+    locations = [];
+    await saveTplLocation('NEWCODE', { name: 'New Site', color: '#654321' });
+    expect(insertCalls).toHaveLength(1);
+    expect(insertCalls[0].table).toBe('tpl_locations');
+    expect(insertCalls[0].row).toMatchObject({ code: 'NEWCODE', name: 'New Site', color: '#654321' });
+  });
+});
+
+describe('loadTplInboundData — missing table or empty result is an empty state, not an error', () => {
+  it('returns empty arrays when both tables are missing (migration not run yet)', async () => {
+    itemsTableError = { code: '42P01', message: 'relation "tpl_inbound" does not exist' };
+    locationsTableError = { code: '42P01', message: 'relation "tpl_locations" does not exist' };
+    const result = await loadTplInboundData();
+    expect(result).toEqual({ items: [], locations: [] });
+  });
+
+  it('returns empty arrays when the tables exist but have no rows', async () => {
+    items = [];
+    locations = [];
+    const result = await loadTplInboundData();
+    expect(result).toEqual({ items: [], locations: [] });
+  });
+
+  it('maps real rows, including the sheet_* hold shadow columns', async () => {
+    items = [
+      {
+        po: '945',
+        supplier: 'NutriSource',
+        location_code: 'ABONTARIO',
+        arrival_date: '2026-12-29',
+        type: 'tentative',
+        cases: 10,
+        pallets: null,
+        weight_lb: null,
+        line_count: 2,
+        note: null,
+        private_note: 'Ontario, CA',
+        received: false,
+        received_date: null,
+        pickup_ref: null,
+        pallet_dims: null,
+        updated_by: null,
+        updated_at: '2026-12-21T00:00:00.000Z',
+        sheet_arrival_date: '2026-12-29',
+        sheet_location_code: 'ABONTARIO',
+      },
+    ];
+    locations = [{ code: 'ABONTARIO', name: 'AB Ontario, CA', color: '#3b82f6', badge: 'ONT', address: '', sort_order: 1 }];
+    const result = await loadTplInboundData();
+    expect(result.items).toHaveLength(1);
+    expect(result.items[0]).toMatchObject({ po: '945', locationCode: 'ABONTARIO', sheetArrivalDate: '2026-12-29' });
+    expect(result.locations[0]).toEqual({ code: 'ABONTARIO', name: 'AB Ontario, CA', color: '#3b82f6', badge: 'ONT', address: '', sortOrder: 1 });
+  });
+
+  it('propagates a real (non-missing-table) error', async () => {
+    itemsTableError = { message: 'boom' };
+    await expect(loadTplInboundData()).rejects.toBeTruthy();
+  });
+});
+
+describe('write failure dispatches arc-ops-save-failed', () => {
+  it('on a real update error', async () => {
+    rejectError = { message: 'boom' };
+    const handler = vi.fn();
+    window.addEventListener('arc-ops-save-failed', handler);
+    await expect(updateTplInboundDate('945', '2026-12-30', 'Jared', '2026-12-21T12:00:00.000Z')).rejects.toBeTruthy();
+    expect(handler).toHaveBeenCalledTimes(1);
+    window.removeEventListener('arc-ops-save-failed', handler);
+  });
+});

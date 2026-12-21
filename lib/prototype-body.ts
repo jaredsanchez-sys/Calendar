@@ -40,6 +40,7 @@ export const PROTOTYPE_BODY_HTML = `
     <button data-tab="inbound" class="hours-only">Inbound Hours</button>
     <button data-tab="completed" class="admin-only hours-only">Completed (admin)</button>
     <button data-tab="linehours">Line Hours</button>
+    <button data-tab="tpl">3PL Inbound</button>
   </div>
 
   <!-- CALENDAR -->
@@ -180,6 +181,78 @@ export const PROTOTYPE_BODY_HTML = `
         <div class="lh-tblwrap"><table id="lhItemsTbl"></table></div>
         <p class="note">Edit shipments here. Hours don't count down on their own: type the hours left when they change, and tick Done when a line finishes a shipment.</p>
       </details>
+    </div>
+  </div>
+
+  <!-- 3PL INBOUND -->
+  <div class="panel" id="panel-tpl">
+    <div id="tplMissing" style="display:none" class="card">
+      <h2>3PL Inbound isn't set up yet</h2>
+      <p class="note" style="margin-top:0">This tab needs two new database tables that don't exist yet: waiting for database update (12) — deploys automatically on merge. Reload this page once it's applied. Nothing else on this page is affected.</p>
+    </div>
+    <div id="tplBody" style="display:none">
+      <div class="card">
+        <div class="cal-head" style="flex-wrap:wrap;gap:10px">
+          <div class="cal-nav">
+            <button id="tplPrev">‹</button>
+            <div class="cal-month" id="tplPeriodLabel"></div>
+            <button id="tplNext">›</button>
+            <button class="act" id="tplTodayBtn" style="margin-left:8px">Today</button>
+          </div>
+          <div class="toggle" id="tplViewToggle">
+            <button data-tplview="month" class="on">Month</button>
+            <button data-tplview="week">Week</button>
+          </div>
+        </div>
+        <div id="tplLegend" class="tpl-legend"></div>
+        <div id="tplEmpty" class="note" style="display:none">No 3PL Inbound POs in scope right now.</div>
+        <div class="grid7" id="tplDow"></div>
+        <div class="grid7" id="tplCalMonth" style="margin-top:6px"></div>
+        <div id="tplCalWeek" class="tpl-week" style="margin-top:6px;display:none"></div>
+        <p class="note">Click a PO to see its full details, confirm pickup, or fill in pickup ref / pallets / weight by hand. Click a legend name to show or hide that location on the calendar; use ✎ to rename or recolor it.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 3PL INBOUND: event modal -->
+<div class="overlay" id="tplEventOverlay">
+  <div class="modal">
+    <h3 id="tplEvTitle">PO</h3>
+    <div class="note" id="tplEvSupplier" style="margin-top:-6px"></div>
+    <div class="field"><label>Arrival date</label><input type="date" id="tplEvDate"></div>
+    <div class="field"><label>Location</label><select id="tplEvLocation"></select></div>
+    <div class="field"><label>Status</label>
+      <div style="display:flex;gap:10px;align-items:center">
+        <span id="tplEvStatusBadge"></span>
+        <button class="act" id="tplEvToggleStatus"></button>
+      </div>
+    </div>
+    <div class="field"><label>Note</label><input id="tplEvNote" placeholder="optional"></div>
+    <div class="field"><label>Private note <span style="color:var(--txt3)">(from the sheet, read-only)</span></label><div class="note" id="tplEvPrivateNote" style="margin-top:0">—</div></div>
+    <div class="field"><label>Pickup ref <span style="color:var(--txt3)">(optional)</span></label><input id="tplEvPickupRef" placeholder="optional"></div>
+    <div class="field"><label>Pallets / Weight (lb) <span style="color:var(--txt3)">(optional)</span></label>
+      <div class="hrs3" style="grid-template-columns:1fr 1fr"><input id="tplEvPallets" type="number" placeholder="Pallets"><input id="tplEvWeight" type="number" placeholder="Weight lb"></div>
+    </div>
+    <div class="field"><label>Pallet dims <span style="color:var(--txt3)">(optional)</span></label><input id="tplEvPalletDims" placeholder="e.g. 48x40x48"></div>
+    <div class="note" id="tplEvMeta"></div>
+    <div class="modal-actions">
+      <button class="act" id="tplEvCancel">Close</button>
+      <button class="act primary" id="tplEvSave">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- 3PL INBOUND: legend edit modal -->
+<div class="overlay" id="tplLegendOverlay">
+  <div class="modal" style="max-width:360px">
+    <h3 id="tplLegendTitle">Edit location</h3>
+    <div class="field"><label>Name</label><input id="tplLegName"></div>
+    <div class="field"><label>Color</label><input type="color" id="tplLegColor" style="width:60px;height:32px;padding:2px"></div>
+    <div class="field"><label>Address <span style="color:var(--txt3)">(optional)</span></label><input id="tplLegAddress" placeholder="optional"></div>
+    <div class="modal-actions">
+      <button class="act" id="tplLegCancel">Cancel</button>
+      <button class="act primary" id="tplLegSave">Save</button>
     </div>
   </div>
 </div>

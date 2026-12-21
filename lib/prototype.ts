@@ -3,6 +3,7 @@ import * as db from './db';
 import * as tpole from './tentpole';
 import * as LH from './linehours';
 import * as LHPO from './poconfirm';
+import * as TPL from './tplinbound';
 import { planDateWriteThrough } from './eventsync';
 import { SCHEDULE as LH_SCHEDULE } from './schedule';
 import type { PrototypeState } from './db';
@@ -137,6 +138,18 @@ let lhPoStatusMissing=false;
 // or a hold save had to retry (really: fail) without it.
 let lhHoldMissing=false;
 
+// ===== 3PL Inbound tab state (separate tables — supabase/12_tpl_inbound.sql) =====
+// Edit access same as the rest of the app (not admin-gated) — spec has no admin/viewer split
+// for this tab, same carve-out as Line Hours.
+let tplItems=[];
+let tplLocations=[];
+let tplAvailable=false;    // false until loadTplInbound() confirms the tables exist
+let tplRef=new Date(today.getFullYear(),today.getMonth(),today.getDate());
+let tplView='month';       // 'month' | 'week'
+let tplHiddenLocations=new Set();  // legend click toggles a code in/out — view filter only, never persisted
+let tplEditingPo=null;
+let tplEditingLegendCode=null;
+
 const $=s=>document.querySelector(s);
 const $$=s=>document.querySelectorAll(s);
 const fmtNum=n=>n==null?'':(Math.round(n*100)/100).toString();
@@ -201,7 +214,7 @@ $('#hoursToggleCk')?.addEventListener('change',e=>{
 
 // ===== Tabs =====
 function switchTab(t){
-  if(!showHoursTracker&&t!=='cal'&&t!=='linehours')t='cal';  // the ops tabs don't exist while the tracker is hidden; Line Hours is its own tab, not gated by it
+  if(!showHoursTracker&&t!=='cal'&&t!=='linehours'&&t!=='tpl')t='cal';  // the ops tabs don't exist while the tracker is hidden; Line Hours and 3PL Inbound are their own tabs, not gated by it
   armedDel=null;  // clear any pending delete confirmation when leaving the tab
   $$('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));
   $$('.panel').forEach(p=>p.classList.remove('on'));
@@ -2597,6 +2610,246 @@ $('#lhItemsTbl')?.addEventListener('click',e=>{
   }
 });
 
+// ===== 3PL Inbound tab =====
+// Separate Supabase tables (tpl_inbound / tpl_locations), loaded and saved independently of the
+// rest of the app's data — same shell pattern as Line Hours (loadLineHours/renderLineHoursShell).
+// Pure logic (scope, location resolution, chip text, hold rule) lives in lib/tplinbound.ts;
+// everything here is DOM-only. Every write below is a single targeted update — no full-row
+// upsert — so an app edit never clobbers a field a feed run (or another edit) just wrote.
+async function loadTplInbound(){
+  try{
+    const loader=db.loadTplInboundData;
+    if(typeof loader!=='function'){tplAvailable=false;return;}
+    const d=await loader();
+    tplItems=d.items;
+    tplLocations=d.locations&&d.locations.length?d.locations:TPL.DEFAULT_TPL_LOCATIONS;
+    tplAvailable=true;
+  }catch(e){
+    tplAvailable=false;
+    if(!e||e.name!=='LineHoursTablesMissingError'){
+      // eslint-disable-next-line no-console
+      console.error('loadTplInbound failed',e);
+    }
+  }
+}
+function renderTplShell(){
+  const missingEl=$('#tplMissing'), bodyEl=$('#tplBody');
+  if(!missingEl||!bodyEl)return;
+  missingEl.style.display=tplAvailable?'none':'';
+  bodyEl.style.display=tplAvailable?'':'none';
+  if(!tplAvailable)return;
+  renderTplLegend();
+}
+function tplDisplayLocations(){
+  return TPL.sortLocationsForDisplay(tplLocations.length?tplLocations:TPL.DEFAULT_TPL_LOCATIONS);
+}
+function renderTplLegend(){
+  const el=$('#tplLegend'); if(!el)return;
+  const locs=tplDisplayLocations();
+  const tql=locs.filter(l=>l.code==='TQL');
+  const rest=locs.filter(l=>l.code!=='TQL');
+  const chip=l=>{
+    const hidden=tplHiddenLocations.has(l.code);
+    return `<span class="tpl-leg-pair">`
+      +`<button type="button" class="tpl-leg-item${hidden?' tpl-leg-hidden':''}" data-tpl-legtoggle="${escH(l.code)}" title="Click to show/hide this location on the calendar">`
+      +`<i class="dot" style="background:${escH(l.color)}"></i>${escH(l.badge)} ${escH(l.name)}</button>`
+      +`<button type="button" class="tpl-leg-edit" data-tpl-legedit="${escH(l.code)}" title="Rename, recolor, or set the address">✎</button>`
+      +`</span>`;
+  };
+  el.innerHTML=tql.map(chip).join('')
+    +(rest.length?`<span class="tpl-leg-group">AB</span>`:'')
+    +rest.map(chip).join('');
+}
+function tplDayChipsHtml(ds,onlyLocCode){
+  let dayItems=tplItems.filter(it=>it.arrivalDate===ds);
+  dayItems=onlyLocCode
+    ?dayItems.filter(it=>it.locationCode===onlyLocCode)
+    :dayItems.filter(it=>TPL.isLocationVisible(it.locationCode,tplHiddenLocations));
+  dayItems=dayItems.slice().sort((a,b)=>
+    TPL.stackIndex(a.locationCode,tplLocations)-TPL.stackIndex(b.locationCode,tplLocations)
+    ||a.po.localeCompare(b.po,undefined,{numeric:true})
+  );
+  return dayItems.map(it=>{
+    const style=TPL.locationStyle(it.locationCode,tplLocations);
+    const pos=TPL.truckPosition(tplItems,it.po);
+    const text=TPL.chipText(it,style.badge,pos);
+    const marker=TPL.eventMarker(it);
+    const cls=TPL.eventVisualClass(it);
+    return `<div class="tpl-chip ${cls}" data-tplpo="${escH(it.po)}" style="--tpl-color:${escH(style.color)}" title="${escH(text)}">`
+      +`<span class="tpl-chip-marker">${marker}</span><span class="tpl-chip-text">${escH(text)}</span></div>`;
+  }).join('');
+}
+function renderTplCalendar(){
+  if(!tplAvailable)return;
+  const dowEl=$('#tplDow'); if(dowEl)dowEl.innerHTML=DOW.map(d=>`<div class="dow">${d}</div>`).join('');
+  const monthEl=$('#tplCalMonth'), weekEl=$('#tplCalWeek'), lblEl=$('#tplPeriodLabel');
+  if(!monthEl||!weekEl)return;
+  if(tplView==='month'){
+    monthEl.style.display='';weekEl.style.display='none';
+    if(lblEl)lblEl.textContent=MONTHS[tplRef.getMonth()]+' '+tplRef.getFullYear();
+    const first=new Date(tplRef.getFullYear(),tplRef.getMonth(),1);
+    const start=new Date(first); start.setDate(1-first.getDay());
+    let html='';
+    for(let i=0;i<42;i++){
+      const d=new Date(start); d.setDate(start.getDate()+i);
+      const ds=iso(d);
+      const dim=d.getMonth()!==tplRef.getMonth();
+      const isToday=ds===iso(today);
+      html+=`<div class="cell ${dim?'dim':''} ${isToday?'today':''}" data-tpldate="${ds}"><div class="dnum">${d.getDate()}</div>${tplDayChipsHtml(ds)}</div>`;
+    }
+    monthEl.innerHTML=html;
+  }else{
+    monthEl.style.display='none';weekEl.style.display='';
+    const sun=new Date(tplRef); sun.setDate(tplRef.getDate()-tplRef.getDay());
+    const days=[...Array(7)].map((_,i)=>{const d=new Date(sun);d.setDate(sun.getDate()+i);return d;});
+    if(lblEl)lblEl.textContent=`${MONTHS[days[0].getMonth()]} ${days[0].getDate()} – ${MONTHS[days[6].getMonth()]} ${days[6].getDate()}, ${days[6].getFullYear()}`;
+    const visibleLocs=tplDisplayLocations().filter(l=>!tplHiddenLocations.has(l.code));
+    let html=`<div class="tpl-week-row tpl-week-head"><div></div>${days.map(d=>`<div class="tpl-week-daylbl${iso(d)===iso(today)?' today':''}">${DOW[d.getDay()]} ${d.getMonth()+1}/${d.getDate()}</div>`).join('')}</div>`;
+    html+=visibleLocs.map(loc=>`<div class="tpl-week-row">`
+      +`<div class="tpl-week-lane-label"><i class="dot" style="background:${escH(loc.color)}"></i>${escH(loc.badge)}</div>`
+      +days.map(d=>`<div class="tpl-week-cell">${tplDayChipsHtml(iso(d),loc.code)}</div>`).join('')
+      +`</div>`).join('');
+    weekEl.innerHTML=html;
+  }
+  const emptyEl=$('#tplEmpty'); if(emptyEl)emptyEl.style.display=tplItems.length?'none':'';
+}
+function tplShiftPeriod(dir){
+  if(tplView==='month')tplRef=new Date(tplRef.getFullYear(),tplRef.getMonth()+dir,1);
+  else{const d=new Date(tplRef);d.setDate(d.getDate()+dir*7);tplRef=d;}
+  renderTplCalendar();
+}
+function openTplEvent(po){
+  const it=tplItems.find(i=>i.po===po); if(!it)return;
+  tplEditingPo=po;
+  const style=TPL.locationStyle(it.locationCode,tplLocations);
+  $('#tplEvTitle').textContent=`${style.badge} PO ${it.po}`;
+  $('#tplEvSupplier').textContent=it.supplier||'—';
+  $('#tplEvDate').value=it.arrivalDate||'';
+  const locs=tplDisplayLocations();
+  let optsHtml=locs.map(l=>`<option value="${escH(l.code)}" ${l.code===it.locationCode?'selected':''}>${escH(l.badge)} ${escH(l.name)}</option>`).join('');
+  if(it.locationCode&&!locs.some(l=>l.code===it.locationCode)){
+    optsHtml+=`<option value="${escH(it.locationCode)}" selected>${escH(it.locationCode)} (unassigned)</option>`;
+  }
+  $('#tplEvLocation').innerHTML=optsHtml;
+  $('#tplEvStatusBadge').textContent=it.received?'✓ Received':(it.type==='confirmed'?'▼ Confirmed':'▽ Tentative');
+  $('#tplEvToggleStatus').textContent=it.type==='confirmed'?'Mark Tentative':'Mark Confirmed';
+  $('#tplEvNote').value=it.note||'';
+  $('#tplEvPrivateNote').textContent=it.privateNote||'—';
+  $('#tplEvPickupRef').value=it.pickupRef||'';
+  $('#tplEvPallets').value=it.pallets!=null?it.pallets:'';
+  $('#tplEvWeight').value=it.weightLb!=null?it.weightLb:'';
+  $('#tplEvPalletDims').value=it.palletDims||'';
+  $('#tplEvMeta').textContent=it.updatedBy?`Last edited by ${it.updatedBy}`:'';
+  $('#tplEventOverlay').classList.add('on');
+}
+function tplCloseEvent(){ $('#tplEventOverlay').classList.remove('on'); tplEditingPo=null; }
+function openTplLegendEdit(code){
+  const loc=tplLocations.find(l=>l.code===code)||TPL.DEFAULT_TPL_LOCATIONS.find(l=>l.code===code)||{code,name:code,color:TPL.UNASSIGNED_COLOR,address:''};
+  tplEditingLegendCode=code;
+  $('#tplLegendTitle').textContent=`Edit ${loc.name}`;
+  $('#tplLegName').value=loc.name;
+  $('#tplLegColor').value=loc.color;
+  $('#tplLegAddress').value=loc.address||'';
+  $('#tplLegendOverlay').classList.add('on');
+}
+$('#tplCalMonth')?.addEventListener('click',e=>{
+  const chip=e.target.closest('.tpl-chip'); if(chip)openTplEvent(chip.dataset.tplpo);
+});
+$('#tplCalWeek')?.addEventListener('click',e=>{
+  const chip=e.target.closest('.tpl-chip'); if(chip)openTplEvent(chip.dataset.tplpo);
+});
+$('#tplLegend')?.addEventListener('click',e=>{
+  const editBtn=e.target.closest('[data-tpl-legedit]');
+  if(editBtn){openTplLegendEdit(editBtn.dataset.tplLegedit);return;}
+  const toggleBtn=e.target.closest('[data-tpl-legtoggle]');
+  if(toggleBtn){
+    const code=toggleBtn.dataset.tplLegtoggle;
+    if(tplHiddenLocations.has(code))tplHiddenLocations.delete(code); else tplHiddenLocations.add(code);
+    renderTplLegend();renderTplCalendar();
+  }
+});
+$('#tplPrev')?.addEventListener('click',()=>tplShiftPeriod(-1));
+$('#tplNext')?.addEventListener('click',()=>tplShiftPeriod(1));
+$('#tplTodayBtn')?.addEventListener('click',()=>{tplRef=new Date(today.getFullYear(),today.getMonth(),today.getDate());renderTplCalendar();});
+$('#tplViewToggle')?.addEventListener('click',e=>{
+  const b=e.target.closest('button'); if(!b)return;
+  tplView=b.dataset.tplview;
+  $$('#tplViewToggle button').forEach(x=>x.classList.toggle('on',x===b));
+  renderTplCalendar();
+});
+$('#tplEvCancel')?.addEventListener('click',tplCloseEvent);
+$('#tplEvToggleStatus')?.addEventListener('click',()=>{
+  const it=tplItems.find(i=>i.po===tplEditingPo); if(!it)return;
+  const newType=it.type==='confirmed'?'tentative':'confirmed';
+  const now=getNow().toISOString();
+  it.type=newType; it.updatedAt=now;
+  void db.updateTplInboundType(it.po,newType,null,now).catch(()=>{});
+  $('#tplEvStatusBadge').textContent=it.received?'✓ Received':(newType==='confirmed'?'▼ Confirmed':'▽ Tentative');
+  $('#tplEvToggleStatus').textContent=newType==='confirmed'?'Mark Tentative':'Mark Confirmed';
+  renderTplCalendar();
+});
+$('#tplEvSave')?.addEventListener('click',()=>{
+  const it=tplItems.find(i=>i.po===tplEditingPo); if(!it)return;
+  const now=getNow().toISOString();
+  const newDate=$('#tplEvDate').value||null;
+  const newLoc=$('#tplEvLocation').value||null;
+  const newNote=$('#tplEvNote').value.trim()||null;
+  const newPickupRef=$('#tplEvPickupRef').value.trim()||null;
+  const palRaw=$('#tplEvPallets').value;
+  const newPallets=palRaw===''?null:Number(palRaw);
+  const wtRaw=$('#tplEvWeight').value;
+  const newWeight=wtRaw===''?null:Number(wtRaw);
+  const newPalletDims=$('#tplEvPalletDims').value.trim()||null;
+
+  if(newDate!==it.arrivalDate){
+    it.arrivalDate=newDate; it.updatedAt=now;
+    void db.updateTplInboundDate(it.po,newDate,null,now).catch(()=>{});
+  }
+  if(newLoc!==it.locationCode){
+    it.locationCode=newLoc; it.updatedAt=now;
+    void db.updateTplInboundLocation(it.po,newLoc,null,now).catch(()=>{});
+  }
+  if(newNote!==it.note){
+    it.note=newNote; it.updatedAt=now;
+    void db.updateTplInboundNote(it.po,newNote,null,now).catch(()=>{});
+  }
+  const manual={};
+  if(newPickupRef!==it.pickupRef)manual.pickupRef=newPickupRef;
+  if(newPallets!==it.pallets)manual.pallets=newPallets;
+  if(newWeight!==it.weightLb)manual.weightLb=newWeight;
+  if(newPalletDims!==it.palletDims)manual.palletDims=newPalletDims;
+  if(Object.keys(manual).length){
+    if('pickupRef' in manual)it.pickupRef=manual.pickupRef;
+    if('pallets' in manual)it.pallets=manual.pallets;
+    if('weightLb' in manual)it.weightLb=manual.weightLb;
+    if('palletDims' in manual)it.palletDims=manual.palletDims;
+    it.updatedAt=now;
+    void db.updateTplInboundManual(it.po,manual,null,now).catch(()=>{});
+  }
+  tplCloseEvent();
+  renderTplCalendar();
+});
+$('#tplLegCancel')?.addEventListener('click',()=>{$('#tplLegendOverlay').classList.remove('on');tplEditingLegendCode=null;});
+$('#tplLegSave')?.addEventListener('click',()=>{
+  const code=tplEditingLegendCode; if(!code)return;
+  const name=$('#tplLegName').value.trim();
+  const color=$('#tplLegColor').value;
+  const address=$('#tplLegAddress').value.trim();
+  const loc=tplLocations.find(l=>l.code===code);
+  const patch={};
+  if(!loc||name!==loc.name)patch.name=name;
+  if(!loc||color!==loc.color)patch.color=color;
+  if(!loc||address!==(loc.address||''))patch.address=address;
+  if(Object.keys(patch).length){
+    if(loc)Object.assign(loc,patch);
+    else tplLocations.push({code,name,color,badge:code.slice(0,3).toUpperCase(),address,sortOrder:999});
+    void db.saveTplLocation(code,patch).catch(()=>{});
+  }
+  $('#tplLegendOverlay').classList.remove('on');
+  tplEditingLegendCode=null;
+  renderTplLegend();renderTplCalendar();
+});
+
 const LS_KEY='arcOpsPrototypeV1'; // retained as a no-op constant; persistence is via db.ts
 const LS_BACKUP_KEY='arcOpsLastGoodBackup';
 const LS_BACKUP_TS_KEY='arcOpsLastGoodBackupStamp';
@@ -2697,6 +2950,7 @@ function renderAll(){
   syncBidMarker();  // recompute the single auto bid marker before drawing anything
   renderCal();renderDockSummary();renderPosted();renderArcPallets();renderInbound();renderCompleted();
   renderLineHoursShell();renderLineHoursItems();renderLineHoursCalendar();
+  renderTplShell();renderTplCalendar();
   // persist() no longer fires on every render — multi-user safety requires surgical writes
   // from each mutation handler instead of full-state pushes. backupToLocalStorage hooks into
   // the 'arc-ops-state-changed' event dispatched by every db.xxx surgical write.
@@ -2725,6 +2979,7 @@ function bumpRefreshCounter(){
   if(stampEl)stampEl.textContent=`build ${BUILD_VERSION}`;
   await loadPersisted();
   await loadLineHours();
+  await loadTplInbound();
   applyHoursTracker();
   tickClock();
   renderAll();
@@ -2753,9 +3008,10 @@ function bumpRefreshCounter(){
         showHoursTracker = incoming.showHoursTracker===true;
         applyHoursTracker();
       }
-      // line_hours_* writes also bump app_state.data_updated_at (same trigger), so this
-      // gate already covers Line-Hours-only changes from other browsers.
+      // line_hours_* / tpl_* writes also bump app_state.data_updated_at (same trigger), so this
+      // gate already covers Line-Hours-only or 3PL-Inbound-only changes from other browsers.
       await loadLineHours();
+      await loadTplInbound();
       renderAll();
     }catch(e){
       // eslint-disable-next-line no-console
