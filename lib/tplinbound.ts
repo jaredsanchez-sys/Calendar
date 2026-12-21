@@ -58,10 +58,13 @@ export interface LocationInput {
   privateNote?: string | null;
 }
 
-function normalizeWarehouseCode(code: string | null | undefined): string | null {
+// Only TQL and AB* warehouse codes are 3PLs. Haul labels Vegas as NEATOHQ, NEATOLV1 and the like
+// (never "VEGAS"), so anything that isn't TQL/AB* is treated as "not a 3PL code" and falls through
+// to the private note / PO Dest rules — it never puts a Vegas PO on this tab by itself.
+export function normalizeWarehouseCode(code: string | null | undefined): string | null {
   const c = (code || '').trim().toUpperCase();
-  if (!c || c === 'VEGAS' || c === 'LV1') return null;
-  return c;
+  if (c === 'TQL' || /^AB[A-Z]/.test(c)) return c;
+  return null;
 }
 
 // "Ft. Worth, TX" -> ABFTWORTH, "SHIP TO TQL" -> TQL, and the same for Ontario, Bath, Edgerton
@@ -168,12 +171,23 @@ export interface TruckPosition {
  * ABONTARIO on 12/29 render as two chips, "1/2" and "2/2", ordered by PO number. Never merges
  * same-site/same-day POs into one chip.
  */
-export function truckPosition<T extends { po: string; locationCode: string | null; arrivalDate: string | null }>(
+// "truck 1 of 2" / "truck 1/2" in the PO's private note is the source of truth for truck
+// numbering (e.g. 946 is Ontario truck 1, 945 truck 2). Without one, fall back to PO order.
+export function noteTruck(note: string | null | undefined): TruckPosition | null {
+  const m = /truck\s*(\d+)\s*(?:of|\/)\s*(\d+)/i.exec(note || '');
+  if (!m) return null;
+  const index = +m[1], total = +m[2];
+  return index >= 1 && total >= index ? { index, total } : null;
+}
+
+export function truckPosition<T extends { po: string; locationCode: string | null; arrivalDate: string | null; privateNote?: string | null }>(
   items: readonly T[],
   po: string
 ): TruckPosition {
   const target = items.find((i) => i.po === po);
   if (!target) return { index: 1, total: 1 };
+  const fromNote = noteTruck(target.privateNote);
+  if (fromNote) return fromNote;
   const group = items
     .filter((i) => i.locationCode === target.locationCode && i.arrivalDate === target.arrivalDate)
     .slice()
