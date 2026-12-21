@@ -1824,6 +1824,26 @@ describe('Line Hours tab — Archive (supabase/13_lh_archive.sql)', () => {
     expect(dbCalls.deleteLineHoursItem).not.toHaveBeenCalled();
   });
 
+  it('the Archive button visibly shows open vs closed', async () => {
+    archiveListResult = [archiveItem()];
+    lineHoursResult = () => Promise.resolve(seedState());
+    await boot();
+    switchToLineHours();
+    const b = $('#lhArchiveToggle') as HTMLButtonElement;
+    expect(b.textContent).toBe('Archive ▾');
+    expect(b.classList.contains('primary')).toBe(false);
+    expect(b.getAttribute('aria-expanded')).toBe('false');
+    click(b);
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(b.textContent).toBe('Close archive ▴');
+    expect(b.classList.contains('primary')).toBe(true);
+    expect(b.getAttribute('aria-expanded')).toBe('true');
+    click(b);
+    expect(b.textContent).toBe('Archive ▾');
+    expect(b.classList.contains('primary')).toBe(false);
+    expect(($('#lhArchivePanel') as HTMLElement).style.display).toBe('none');
+  });
+
   it('an empty archive shows an empty state, not an error', async () => {
     archiveListResult = [];
     lineHoursResult = () => Promise.resolve(seedState());

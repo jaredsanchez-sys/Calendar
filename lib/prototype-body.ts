@@ -179,7 +179,7 @@ export const PROTOTYPE_BODY_HTML = `
       <details class="card lh-list" style="margin-top:16px" open>
         <summary>Work list (shipments)</summary>
         <div style="display:flex;justify-content:flex-end;margin:6px 0">
-          <button class="act" id="lhArchiveToggle" type="button" style="font-size:11px;padding:6px 10px">Archive</button>
+          <button class="act" id="lhArchiveToggle" type="button" aria-expanded="false" style="font-size:11px;padding:6px 10px">Archive ▾</button>
         </div>
         <div class="lh-tblwrap"><table id="lhItemsTbl"></table></div>
         <p class="note">Edit shipments here. Hours don't count down on their own: type the hours left when they change, and tick Done when a line finishes a shipment.</p>
