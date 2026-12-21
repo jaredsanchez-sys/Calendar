@@ -31,7 +31,24 @@ const dbCalls = {
   deleteLineHoursPerson: vi.fn(),
   setLineHoursItemOrder: vi.fn(),
   updateLineHoursItemSortOrder: vi.fn(),
+  listLineHoursArchive: vi.fn(),
+  restoreLineHoursArchive: vi.fn(),
 };
+
+let archiveListResult: unknown[] = [];
+let archiveListShouldReject = false;
+let archiveRestoreResult: () => unknown = () => ({
+  id: 'restored-it',
+  name: 'Restored',
+  type: 'PO',
+  date: null,
+  hours: {},
+  priority: false,
+  done: {},
+  updatedAt: '2026-11-15T12:00:00.000Z',
+  updatedBy: undefined,
+  note: '',
+});
 
 let holdColumnsMissingMock = false;
 
@@ -120,6 +137,15 @@ vi.mock('../lib/db', () => ({
   },
   isPoStatusColumnMissing: () => false,
   isHoldColumnsMissing: () => holdColumnsMissingMock,
+  listLineHoursArchive: (...a: unknown[]) => {
+    dbCalls.listLineHoursArchive(...a);
+    if (archiveListShouldReject) return Promise.reject(new Error('boom'));
+    return Promise.resolve(archiveListResult);
+  },
+  restoreLineHoursArchive: (...a: unknown[]) => {
+    dbCalls.restoreLineHoursArchive(...a);
+    return Promise.resolve(archiveRestoreResult());
+  },
 }));
 
 async function boot() {
@@ -154,7 +180,11 @@ beforeEach(() => {
   dbCalls.deleteLineHoursPerson.mockClear();
   dbCalls.setLineHoursItemOrder.mockClear();
   dbCalls.updateLineHoursItemSortOrder.mockClear();
+  dbCalls.listLineHoursArchive.mockClear();
+  dbCalls.restoreLineHoursArchive.mockClear();
   holdColumnsMissingMock = false;
+  archiveListResult = [];
+  archiveListShouldReject = false;
 });
 
 afterEach(() => {
@@ -385,8 +415,21 @@ describe('Line Hours tab — tables present', () => {
     switchToLineHours();
     const spy = vi.spyOn(window, 'confirm').mockReturnValue(true);
     click($('#lhItemsTbl [data-lh-delete]')!);
+    expect(spy).toHaveBeenCalledWith('Clear this shipment? It moves to Archive.');
     expect(dbCalls.deleteLineHoursItem).toHaveBeenCalledWith('it1');
     expect($$('#lhItemsTbl [data-lh-field="name"]').length).toBe(0);
+    spy.mockRestore();
+  });
+
+  it('declining the clear confirm leaves the item in place and never calls deleteLineHoursItem', async () => {
+    lineHoursResult = () => Promise.resolve(seedState());
+    await boot();
+    switchToLineHours();
+    const spy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    click($('#lhItemsTbl [data-lh-delete]')!);
+    expect(spy).toHaveBeenCalledWith('Clear this shipment? It moves to Archive.');
+    expect(dbCalls.deleteLineHoursItem).not.toHaveBeenCalled();
+    expect($$('#lhItemsTbl [data-lh-field="name"]').length).toBe(1);
     spy.mockRestore();
   });
 
@@ -591,8 +634,24 @@ describe('Line Hours tab — shipment focus & calendar mapping', () => {
       if (tr.dataset.id === 'itA') delBtn = tr.querySelector('[data-lh-delete]');
     }
     click(delBtn!);
+    expect(spy).toHaveBeenCalledWith('Clear this shipment? It moves to Archive.');
     expect(dbCalls.deleteLineHoursItem).toHaveBeenCalledWith('itA');
     expect(($('#lhFocusBar') as HTMLElement).style.display).toBe('none');
+    spy.mockRestore();
+  });
+
+  it('the edit modal\'s Delete button shows the same archive confirm text and clears the shipment', async () => {
+    lineHoursResult = () => Promise.resolve(seedTwoItemsSameLine());
+    await boot();
+    switchToLineHours();
+    click(dayCell().querySelector('[data-lh-busy]')!);
+    click($('#lhPop [data-lh-edit="itA"]')!);
+    expect($('#lhItemOverlay')!.classList.contains('on')).toBe(true);
+    const spy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    click($('#lhfDelete')!);
+    expect(spy).toHaveBeenCalledWith('Clear this shipment? It moves to Archive.');
+    expect(dbCalls.deleteLineHoursItem).toHaveBeenCalledWith('itA');
+    expect($('#lhItemOverlay')!.classList.contains('on')).toBe(false);
     spy.mockRestore();
   });
 
@@ -1693,5 +1752,177 @@ describe('Line Hours tab — honest focus on rows with no board segments', () =>
     expect(fb.textContent).toContain('Focused');
     expect(fb.textContent).not.toContain('not on the board');
     expect(fb.querySelector('.lh-focuschip-empty')).toBeNull();
+  });
+});
+
+describe('Line Hours tab — Archive (supabase/13_lh_archive.sql)', () => {
+  function seedState() {
+    return {
+      items: [
+        {
+          id: 'it1',
+          name: 'EA 757',
+          type: 'PO',
+          date: '2026-11-12T15:00:00.000Z',
+          hours: { 1: 4, 2: 2 },
+          priority: false,
+          done: {},
+          updatedAt: '2026-11-12T15:00:00.000Z',
+          updatedBy: 'Jared',
+          note: '',
+        },
+      ],
+      people: ['Jared', 'Allison', 'Aziel'],
+    };
+  }
+
+  function archiveItem(over: Record<string, unknown> = {}) {
+    return {
+      archiveId: 1,
+      itemId: 'it-old',
+      name: 'Pearl',
+      type: 'PO',
+      date: null,
+      hours: { 1: 2 },
+      done: {},
+      priority: false,
+      note: 'Illy 923',
+      poStatus: null,
+      pos: ['923'],
+      clearedAt: '2026-11-14T00:00:00.000Z',
+      clearedBy: 'Jared',
+      restoredAt: null,
+      rowJson: { id: 'it-old', name: 'Pearl', type: 'PO', hours: { 1: 2 } },
+      ...over,
+    };
+  }
+
+  it('never fetches the archive on page load — 0 writes and 0 reads of it', async () => {
+    lineHoursResult = () => Promise.resolve(seedState());
+    await boot();
+    switchToLineHours();
+    expect(dbCalls.listLineHoursArchive).not.toHaveBeenCalled();
+    expect(dbCalls.restoreLineHoursArchive).not.toHaveBeenCalled();
+    // and no writes of any kind happened just from loading the tab
+    expect(dbCalls.upsertLineHoursItem).not.toHaveBeenCalled();
+    expect(dbCalls.deleteLineHoursItem).not.toHaveBeenCalled();
+  });
+
+  it('opening the Archive reads the list exactly once and renders it — still 0 writes', async () => {
+    archiveListResult = [archiveItem()];
+    lineHoursResult = () => Promise.resolve(seedState());
+    await boot();
+    switchToLineHours();
+    expect(($('#lhArchivePanel') as HTMLElement).style.display).toBe('none');
+    click($('#lhArchiveToggle')!);
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(dbCalls.listLineHoursArchive).toHaveBeenCalledTimes(1);
+    expect(($('#lhArchivePanel') as HTMLElement).style.display).not.toBe('none');
+    expect($('#lhArchiveTbl')!.textContent).toContain('Pearl');
+    expect($('#lhArchiveTbl')!.textContent).toContain('923');
+    expect(dbCalls.upsertLineHoursItem).not.toHaveBeenCalled();
+    expect(dbCalls.deleteLineHoursItem).not.toHaveBeenCalled();
+  });
+
+  it('an empty archive shows an empty state, not an error', async () => {
+    archiveListResult = [];
+    lineHoursResult = () => Promise.resolve(seedState());
+    await boot();
+    switchToLineHours();
+    click($('#lhArchiveToggle')!);
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect($('#lhArchiveTbl')!.textContent).toContain('Nothing archived yet.');
+  });
+
+  it('a failed archive fetch shows the empty state instead of crashing the tab', async () => {
+    archiveListShouldReject = true;
+    lineHoursResult = () => Promise.resolve(seedState());
+    await boot();
+    switchToLineHours();
+    click($('#lhArchiveToggle')!);
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(($('#lhArchivePanel') as HTMLElement).style.display).not.toBe('none');
+    expect($('#lhArchiveTbl')!.textContent).toContain('Nothing archived yet.');
+  });
+
+  const searchFor = (q: string) => {
+    const el = $('#lhArchiveSearch') as HTMLInputElement;
+    el.value = q;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+
+  it('search matches by name, note and PO number, and toggling the panel closed/open re-fetches', async () => {
+    archiveListResult = [
+      archiveItem({ archiveId: 1, name: 'Pearl', note: 'Illy 923', pos: ['923'] }),
+      archiveItem({ archiveId: 2, name: 'Patrick', note: 'no POs here', pos: [] }),
+    ];
+    lineHoursResult = () => Promise.resolve(seedState());
+    await boot();
+    switchToLineHours();
+    click($('#lhArchiveToggle')!);
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect($('#lhArchiveTbl')!.textContent).toContain('Pearl');
+    expect($('#lhArchiveTbl')!.textContent).toContain('Patrick');
+
+    searchFor('923');
+    expect($('#lhArchiveTbl')!.textContent).toContain('Pearl');
+    expect($('#lhArchiveTbl')!.textContent).not.toContain('Patrick');
+
+    searchFor('no pos');
+    expect($('#lhArchiveTbl')!.textContent).toContain('Patrick');
+    expect($('#lhArchiveTbl')!.textContent).not.toContain('Pearl');
+
+    searchFor('nothing matches this');
+    expect($('#lhArchiveTbl')!.textContent).toContain('No matches.');
+
+    // Close then reopen: fetches again (a fresh read, not a stale cached list).
+    click($('#lhArchiveToggle')!);
+    expect(($('#lhArchivePanel') as HTMLElement).style.display).toBe('none');
+    click($('#lhArchiveToggle')!);
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(dbCalls.listLineHoursArchive).toHaveBeenCalledTimes(2);
+  });
+
+  it('Restore calls restoreLineHoursArchive with the archive id, adds the row back to the work list, and marks it restored', async () => {
+    archiveListResult = [archiveItem({ archiveId: 5, name: 'Squidward' })];
+    archiveRestoreResult = () => ({
+      id: 'it-old',
+      name: 'Squidward',
+      type: 'PO',
+      date: null,
+      hours: { 1: 2 },
+      priority: false,
+      done: {},
+      updatedAt: '2026-11-15T12:00:00.000Z',
+      updatedBy: undefined,
+      note: 'Illy 923',
+    });
+    lineHoursResult = () => Promise.resolve(seedState());
+    await boot();
+    switchToLineHours();
+    click($('#lhArchiveToggle')!);
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect($$('#lhItemsTbl [data-lh-field="name"]').map((i: any) => i.value)).not.toContain('Squidward');
+
+    click($('#lhArchiveTbl [data-lh-archive-restore="5"]')!);
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(dbCalls.restoreLineHoursArchive).toHaveBeenCalledWith(5);
+    expect($$('#lhItemsTbl [data-lh-field="name"]').map((i: any) => i.value)).toContain('Squidward');
+    // The archive row itself flips to showing "restored <date>" instead of a Restore button.
+    expect($('#lhArchiveTbl')!.textContent).toContain('restored');
+    expect($('#lhArchiveTbl [data-lh-archive-restore="5"]')).toBeNull();
+  });
+
+  it('Copy note copies the archived note to the clipboard', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    archiveListResult = [archiveItem({ archiveId: 9, note: 'called vendor, PO 941' })];
+    lineHoursResult = () => Promise.resolve(seedState());
+    await boot();
+    switchToLineHours();
+    click($('#lhArchiveToggle')!);
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    click($('#lhArchiveTbl [data-lh-archive-copy="9"]')!);
+    expect(writeText).toHaveBeenCalledWith('called vendor, PO 941');
   });
 });
