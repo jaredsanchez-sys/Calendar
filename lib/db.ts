@@ -1,5 +1,6 @@
 import { getSupabase } from './supabase';
 import type { LineHoursItem, Blackout, Line } from './linehours';
+import type { TplInboundItem, TplLocation } from './tplinbound';
 
 // ===== Prototype data shapes (camelCase, as the prototype expects in-memory) =====
 
@@ -1154,6 +1155,209 @@ export async function deleteLineHoursBlackout(id: string): Promise<void> {
   mirrorLocalBackupHint();
 }
 
+// ----- 3PL Inbound (supabase/12_tpl_inbound.sql) -----
+// Own tables, loaded/saved independently of the rest of the app's data, same shape as Line
+// Hours. Missing table(s) or an empty result both just mean "nothing to show yet" — see
+// loadTplInboundData — never an error, per the tab's empty-state requirement.
+interface TplInboundRow {
+  po: string;
+  supplier: string | null;
+  location_code: string | null;
+  arrival_date: string | null;
+  type: 'tentative' | 'confirmed';
+  cases: number | null;
+  pallets: number | null;
+  weight_lb: number | null;
+  line_count: number | null;
+  note: string | null;
+  private_note: string | null;
+  received: boolean;
+  received_date: string | null;
+  pickup_ref: string | null;
+  pallet_dims: string | null;
+  updated_by: string | null;
+  updated_at: string;
+  sheet_arrival_date: string | null;
+  sheet_location_code: string | null;
+}
+
+interface TplLocationRow {
+  code: string;
+  name: string;
+  color: string;
+  badge: string;
+  address: string | null;
+  sort_order: number;
+}
+
+function tplInboundFromRow(r: TplInboundRow): TplInboundItem {
+  return {
+    po: String(r.po),
+    supplier: r.supplier ?? '',
+    locationCode: r.location_code ?? null,
+    arrivalDate: r.arrival_date ?? null,
+    type: r.type === 'confirmed' ? 'confirmed' : 'tentative',
+    cases: r.cases ?? null,
+    pallets: r.pallets ?? null,
+    weightLb: r.weight_lb ?? null,
+    lineCount: r.line_count ?? null,
+    note: r.note ?? null,
+    privateNote: r.private_note ?? null,
+    received: !!r.received,
+    receivedDate: r.received_date ?? null,
+    pickupRef: r.pickup_ref ?? null,
+    palletDims: r.pallet_dims ?? null,
+    updatedBy: r.updated_by ?? null,
+    updatedAt: r.updated_at,
+    sheetArrivalDate: r.sheet_arrival_date ?? null,
+    sheetLocationCode: r.sheet_location_code ?? null,
+  };
+}
+
+function tplLocationFromRow(r: TplLocationRow): TplLocation {
+  return {
+    code: r.code,
+    name: r.name,
+    color: r.color,
+    badge: r.badge,
+    address: r.address ?? '',
+    sortOrder: Number(r.sort_order ?? 999),
+  };
+}
+
+export async function loadTplInboundData(): Promise<{ items: TplInboundItem[]; locations: TplLocation[] }> {
+  const sb = getSupabase();
+  const [itemsRes, locRes] = await Promise.all([
+    sb.from('tpl_inbound').select('*').order('arrival_date', { ascending: true, nullsFirst: false }),
+    sb.from('tpl_locations').select('*').order('sort_order', { ascending: true }),
+  ]);
+  if (itemsRes.error && !isMissingTableError(itemsRes.error)) throw itemsRes.error;
+  if (locRes.error && !isMissingTableError(locRes.error)) throw locRes.error;
+  const itemRows = (itemsRes.error ? [] : (itemsRes.data as TplInboundRow[] | null)) || [];
+  const locRows = (locRes.error ? [] : (locRes.data as TplLocationRow[] | null)) || [];
+  return {
+    items: itemRows.map(tplInboundFromRow),
+    locations: locRows.map(tplLocationFromRow),
+  };
+}
+
+// Every edit below is a targeted `.update({changed fields}).eq('po', po)` — never a full-row
+// upsert, so an app edit can never clobber a field it didn't touch (the feed, or another edit,
+// may have written it a moment ago). Mirrors updateLineHoursItemDate/updateLineHoursItemHold.
+
+export async function updateTplInboundDate(
+  po: string,
+  arrivalDate: string | null,
+  updatedBy: string | null,
+  updatedAt: string
+): Promise<void> {
+  const sb = getSupabase();
+  const { error } = await sb
+    .from('tpl_inbound')
+    .update({ arrival_date: arrivalDate, updated_by: updatedBy, updated_at: updatedAt })
+    .eq('po', po);
+  if (error) throw reportWriteFailure(error);
+  mirrorLocalBackupHint();
+}
+
+/** The one-click "Mark Confirmed" / "Mark Tentative" toggle. Never writes anything else. */
+export async function updateTplInboundType(
+  po: string,
+  type: 'tentative' | 'confirmed',
+  updatedBy: string | null,
+  updatedAt: string
+): Promise<void> {
+  const sb = getSupabase();
+  const { error } = await sb
+    .from('tpl_inbound')
+    .update({ type, updated_by: updatedBy, updated_at: updatedAt })
+    .eq('po', po);
+  if (error) throw reportWriteFailure(error);
+  mirrorLocalBackupHint();
+}
+
+/** Manual location override from the popup. */
+export async function updateTplInboundLocation(
+  po: string,
+  locationCode: string | null,
+  updatedBy: string | null,
+  updatedAt: string
+): Promise<void> {
+  const sb = getSupabase();
+  const { error } = await sb
+    .from('tpl_inbound')
+    .update({ location_code: locationCode, updated_by: updatedBy, updated_at: updatedAt })
+    .eq('po', po);
+  if (error) throw reportWriteFailure(error);
+  mirrorLocalBackupHint();
+}
+
+export async function updateTplInboundNote(
+  po: string,
+  note: string | null,
+  updatedBy: string | null,
+  updatedAt: string
+): Promise<void> {
+  const sb = getSupabase();
+  const { error } = await sb
+    .from('tpl_inbound')
+    .update({ note, updated_by: updatedBy, updated_at: updatedAt })
+    .eq('po', po);
+  if (error) throw reportWriteFailure(error);
+  mirrorLocalBackupHint();
+}
+
+export interface TplInboundManualFields {
+  pickupRef?: string | null;
+  pallets?: number | null;
+  weightLb?: number | null;
+  palletDims?: string | null;
+}
+
+// Pickup ref / pallets / weight / pallet dims — optional plain fields filled by hand, no parser.
+// Only the keys actually passed in `fields` are written.
+export async function updateTplInboundManual(
+  po: string,
+  fields: TplInboundManualFields,
+  updatedBy: string | null,
+  updatedAt: string
+): Promise<void> {
+  const sb = getSupabase();
+  const row: Record<string, unknown> = { updated_by: updatedBy, updated_at: updatedAt };
+  if ('pickupRef' in fields) row.pickup_ref = fields.pickupRef ?? null;
+  if ('pallets' in fields) row.pallets = fields.pallets ?? null;
+  if ('weightLb' in fields) row.weight_lb = fields.weightLb ?? null;
+  if ('palletDims' in fields) row.pallet_dims = fields.palletDims ?? null;
+  const { error } = await sb.from('tpl_inbound').update(row).eq('po', po);
+  if (error) throw reportWriteFailure(error);
+  mirrorLocalBackupHint();
+}
+
+// Legend edit — saves only the one row (spec §3). Most codes already have a seeded row, so this
+// is normally a targeted update; a brand-new code the feed surfaced (no legend row yet) falls
+// back to inserting it, which is a genuine new row, not a partial-edit upsert.
+export async function saveTplLocation(
+  code: string,
+  patch: { name?: string; color?: string; address?: string }
+): Promise<void> {
+  const sb = getSupabase();
+  const { data, error } = await sb.from('tpl_locations').update(patch).eq('code', code).select('code');
+  if (error) throw reportWriteFailure(error);
+  if (!data || (data as unknown[]).length === 0) {
+    const insertRow = {
+      code,
+      name: patch.name ?? code,
+      color: patch.color ?? '#9aa1a9',
+      badge: code.slice(0, 3).toUpperCase(),
+      address: patch.address ?? '',
+      sort_order: 999,
+    };
+    const { error: insErr } = await sb.from('tpl_locations').insert(insertRow);
+    if (insErr) throw reportWriteFailure(insErr);
+  }
+  mirrorLocalBackupHint();
+}
+
 // ----- Realtime subscription -----
 // Subscribes to changes on all our tables. Calls `onChange()` when another client mutates anything.
 // Returns an unsubscribe function.
@@ -1169,6 +1373,8 @@ export function subscribeToChanges(onChange: () => void): () => void {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'line_hours_items' }, () => onChange())
     .on('postgres_changes', { event: '*', schema: 'public', table: 'line_hours_people' }, () => onChange())
     .on('postgres_changes', { event: '*', schema: 'public', table: 'line_hours_blackouts' }, () => onChange())
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'tpl_inbound' }, () => onChange())
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'tpl_locations' }, () => onChange())
     .subscribe();
   return () => { sb.removeChannel(ch); };
 }
