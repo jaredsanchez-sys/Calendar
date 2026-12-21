@@ -1769,9 +1769,17 @@ function renderLineHoursArchive(){
 }
 // Fetches on open only — never on page load, and never again while already open (search just
 // re-filters the already-loaded list client-side; close/reopen refreshes it).
+// The toggle shows its state: highlighted "Close archive ▴" while open, plain "Archive ▾" when shut.
+function lhSyncArchiveToggle(){
+  const b=$('#lhArchiveToggle'); if(!b)return;
+  b.classList.toggle('primary',lhArchiveOpen);
+  b.setAttribute('aria-expanded',String(lhArchiveOpen));
+  b.textContent=lhArchiveOpen?'Close archive ▴':'Archive ▾';
+}
 async function lhOpenArchive(){
   lhArchiveOpen=true;
-  const panel=$('#lhArchivePanel'); if(panel)panel.style.display='';
+  lhSyncArchiveToggle();
+  const panel=$('#lhArchivePanel'); if(panel){panel.style.display='';panel.scrollIntoView?.({behavior:'smooth',block:'start'});}
   try{
     lhArchiveItems=await db.listLineHoursArchive();
   }catch(e){
@@ -1782,6 +1790,7 @@ async function lhOpenArchive(){
 }
 function lhCloseArchive(){
   lhArchiveOpen=false;
+  lhSyncArchiveToggle();
   const panel=$('#lhArchivePanel'); if(panel)panel.style.display='none';
 }
 $('#lhArchiveToggle')?.addEventListener('click',()=>{
