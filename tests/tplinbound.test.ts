@@ -11,6 +11,7 @@ import {
   eventMarker,
   eventVisualClass,
   truckPosition,
+  noteTruck,
   chipText,
   mergeFeedRow,
   DEFAULT_TPL_LOCATIONS,
@@ -190,6 +191,33 @@ describe('truckPosition / chipText — same-site same-day POs never merge (945+9
   it('formats "[badge] PO# · supplier short · truck x/y"', () => {
     const pos = truckPosition(items, '946');
     expect(chipText({ po: '946', supplier: "Tuffy's" }, 'ONT', pos)).toBe('ONT 946 · Tuffy\'s · 2/2');
+  });
+
+  it('the private note\'s "truck X of Y" wins over PO order (live 945/946 notes)', () => {
+    const live = [
+      { po: '945', locationCode: 'ABONTARIO', arrivalDate: '2026-12-29', privateNote: 'NutriSource SFP stocking PO 2 of 6, Ontario, CA (truck 2 of 2). 1645 bags' },
+      { po: '946', locationCode: 'ABONTARIO', arrivalDate: '2026-12-29', privateNote: 'NutriSource SFP stocking PO 1 of 6, Ontario, CA (truck 1 of 2). 1644 bags' },
+    ];
+    expect(truckPosition(live, '946')).toEqual({ index: 1, total: 2 });
+    expect(truckPosition(live, '945')).toEqual({ index: 2, total: 2 });
+    expect(chipText({ po: '946', supplier: "Tuffy's" }, 'ONT', truckPosition(live, '946'))).toBe("ONT 946 · Tuffy's · 1/2");
+    expect(noteTruck('truck 3/4')).toEqual({ index: 3, total: 4 });
+    expect(noteTruck('PO 2 of 6, full truck')).toBeNull();
+  });
+});
+
+describe('Vegas warehouse codes are never 3PL', () => {
+  it('NEATOHQ / NEATOLV1 / blank are out of scope; TQL and AB* are in', () => {
+    for (const code of ['NEATOHQ', 'NEATOLV1', 'NEATOLV2', 'LV1', 'VEGAS', '', null]) {
+      expect(isInScope({ warehouseCode: code as any, poDest: '', privateNote: null })).toBe(false);
+    }
+    for (const code of ['TQL', 'ABONTARIO', 'abbath']) {
+      expect(isInScope({ warehouseCode: code, poDest: '', privateNote: null })).toBe(true);
+    }
+  });
+  it('a Vegas code still falls through to the private note / PO Dest rules', () => {
+    expect(resolveLocation({ warehouseCode: 'NEATOLV1', poDest: '', privateNote: 'SHIP TO TQL' })).toBe('TQL');
+    expect(resolveLocation({ warehouseCode: 'NEATOHQ', poDest: 'TQL', privateNote: null })).toBe('TQL');
   });
 });
 
