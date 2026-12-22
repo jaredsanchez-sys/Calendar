@@ -1,64 +1,56 @@
-# TASK: New "3PL Inbound" calendar tab
+# TASK: 3PL Inbound v1.3 — manual Received, drag to reschedule, cleaner chips
 
-You're on the `feature/tpl-inbound` branch, based on main bec134f. When done: commit (include docs/3PL_INBOUND_SPEC.md), push, and open a PR with `gh pr create`. Do NOT merge. Do NOT push to main.
+You're on `feature/tpl-v13`, cut from main 13d9de5. When done: commit (include docs/3PL_INBOUND_SPEC.md), push, open a PR with `gh pr create`. Do NOT merge. Do NOT push to main.
 
-**The full approved spec is in `docs/3PL_INBOUND_SPEC.md` (now v1.2 — includes new §9). Read it first; it wins over this file wherever they differ.**
+**Spec: `docs/3PL_INBOUND_SPEC.md` §10 (v1.3). Read it first; it wins wherever this file differs.** Existing code: lib/tplinbound.ts, lib/db.ts (tpl functions), lib/prototype.ts + lib/prototype-body.ts (3PL tab), app/globals.css (.tpl-*), supabase/12_tpl_inbound.sql, docs/TPL_INBOUND_FEED.md.
 
 ## Build
-1. **Migration `supabase/12_tpl_inbound.sql`** (runs automatically via db-migrate.yml on merge; never touch Supabase by hand).
-   - Make it idempotent, with `create table if not exists`, matching the style of migrations 08–11 and the existing RLS/grant pattern for app tables. Check what the anon key can do on the existing tables and mirror it.
-   - Add a `tpl_locations` table (code PK, name, color), seeded with the 6 locations from spec §3 using `on conflict do nothing`.
-   - Add a `tpl_inbound` table with the fields from spec §5:
-     - po (unique), supplier, location_code, arrival_date, type ('tentative'|'confirmed', default tentative), cases, pallets, weight_lb, line_count, note, private_note, received bool, received_date, pickup_ref, pallet_dims, updated_by, updated_at.
-     - Sheet "last seen" columns for the app-edit hold. Mirror exactly how Line Hours does its sync hold: look at how lh items store sheet vs app values in lib/db.ts, lib/linehours.ts and the earlier migrations, and use the same pattern.
-2. **Pure logic in `lib/tplinbound.ts`** (no DOM, fully unit-tested):
-   - `isInScope` and `resolveLocation` (spec §6 rule order: Haul warehouse_code → private note → PO Dest). POs 941–946 have a blank PO Dest but are AB.
-   - A private-note parser: "Ft. Worth, TX" → ABFTWORTH, "SHIP TO TQL" → TQL, and the same for Ontario, Bath, Edgerton and Gaston.
-   - A feed-merge function that applies the hold rule. The feed ALWAYS creates or keeps Tentative and never sets or clears Confirmed. App edits to date, type and location hold until the sheet value changes.
-   - Main's sync script (outside this repo) is the feed writer. Document the table contract it must write to in `docs/TPL_INBOUND_FEED.md`.
-3. **UI:** a new tab "3PL Inbound" next to Line Hours, in lib/prototype.ts and app/globals.css.
-   - Do not change the other tabs.
-   - Month/week calendar.
-   - Events use their location color:
-     - tentative: outlined or light fill, ▽
-     - confirmed: solid fill, ▼
-     - received: dimmed with ✓
-   - Unknown location: grey, plus "unassigned color".
-   - The legend is editable (name + color) and saves only that row.
-   - The click popup shows all fields plus the private note. It can edit date, type, note and location override.
-   - A one-click "Mark Confirmed" / "Mark Tentative" toggle in the popup. Pickup ref, pallets, weight (lb) and pallet dims are optional plain fields filled by hand. **No paste box, no email parser** (removed in v1.2).
-   - If the table is missing or empty, show an empty state, not an error.
-4. **Data layer** in lib/db.ts:
-   - Do targeted writes only: `.update({changed fields}).eq(...)`. Never upsert whole rows for partial edits.
-   - **Zero writes on page load.**
-
-## v1.2 changes (Jared 12/21) — spec §9 wins
-- Locations: `tpl_locations` also gets `badge` (TQL/ONT/FTW/EDG/GSN/BTH), editable `address` (initially blank), and a sort order. Haul po_number is zero-padded ("000946") — strip leading zeros when mapping.
-- Legend: TQL alone, then an "AB" group header with the 5 sites west→east (ONT, FTW, EDG, GSN, BTH). Clicking a legend item toggles that location on/off (view filter only, no write).
-- Day cells: fixed stacking order TQL, ONT, FTW, EDG, GSN, BTH, so each site is always in the same slot; 12/29's 6 AB POs read as aligned rows.
-- Chip text "[badge] PO# · supplier short · truck x/y", e.g. "ONT 946 · Tuffy's · 1/2". Badge always shown. Same site same day (945+946) = two chips, never merged.
-- Week view: one horizontal lane per location, days as columns.
-- Tests: add badge/order, legend toggle, stacking order, chip text format, and 945+946 as two chips.
-
-## Previous run
-A previous run of this task was stopped part-way. The working tree may hold its partial, uncommitted work. Review it, keep what's good, remove anything for the paste box/parser, and finish.
-
-## Boundaries
-- Desktop only. No secrets or .env in commits. Don't touch other tabs' behaviour, scheduling math, or existing migrations.
+1. **Migration `supabase/14_tpl_received_manual.sql`** (idempotent, style of 12/13):
+   - `alter table tpl_inbound add column if not exists received_manual boolean` (nullable, no default)
+   - `alter table tpl_inbound add column if not exists received_manual_at timestamptz`
+   - `notify pgrst, 'reload schema'`. Touch nothing else.
+2. **Logic (lib/tplinbound.ts):**
+   - `displayReceived(item) = item.receivedManual ?? item.received`.
+   - The status is 'received' if displayReceived, else the type.
+   - `chipText` becomes "[badge] PO# · supplier" with no truck suffix. Keep `noteTruck` for the popup.
+   - The feed merge must never touch `received_manual`. Update docs/TPL_INBOUND_FEED.md to say so; the contract is otherwise unchanged.
+3. **Data layer (lib/db.ts), targeted writes only, `.update({...}).eq('po', po)`:**
+   - Received: `{received_manual: true, received_manual_at, updated_by, updated_at}`.
+   - Moving off Received: `{received_manual: false, received_manual_at, updated_by, updated_at}`, plus `type` only when it changes.
+   - Drag: `{arrival_date, updated_by, updated_at}` only.
+   - Load `received_manual` and `received_manual_at`. If the columns are missing (migration not yet run), treat them as null without erroring.
+4. **UI:**
+   - The popup gets a 3-button status control: Tentative / Confirmed / Received. It replaces the Mark Confirmed/Tentative toggle; keep the manual ref/pallets/weight/dims fields. The popup also shows the truck text from the note.
+   - Drag chips (HTML5 drag events) in month and week view.
+     - A drop on a different day writes only the date. In week view, a different lane changes the date only, never the location.
+     - A same-day drop makes 0 writes.
+     - After a move, show a toast "Moved PO 945 to Tue 12/30 · Undo". Undo writes the old date back, again `{arrival_date}` only.
+   - Chip styles per §10d:
+     - Tentative: dashed location-color border, transparent, muted italic, "TENT".
+     - Confirmed: solid location color, bold white, ▼, "CONF".
+     - Received: grey, strikethrough, ✓.
+   - Add a status key (the 3 styles) to the legend.
+   - Clicking a chip still opens the popup. Dragging must not also open it.
+   - **Zero writes on load.**
 
 ## Verify
-- Run `pnpm test`; it's currently ~294 and all of those must still pass. Add tests for:
-  - feed mapping (all 14 POs in spec §7, including 941–946 resolved to the correct AB sites)
-  - legend colors, plus the unassigned grey
-  - tentative / confirmed / received render
-  - the app-edit hold, and the feed never touching Confirmed
-  - the exact write payload keys for each edit
-- Run `pnpm build`.
-- Run a Playwright check in Chrome (channel 'chrome') on local dev with stubbed data, all writes intercepted:
-  - Open the tab, then check the legend and events.
-  - Toggle Mark Confirmed, fill ref/pallets by hand; check the payload keys.
-  - Mark Tentative.
-  - Edit a legend color.
-  - Assert 0 writes on load.
-  - Save screenshots to `docs/screenshots/tpl-inbound/`.
-- Put a short summary, the test count and the screenshots list in the PR body.
+- `pnpm test` must pass (currently 380). Add tests for:
+  - the coalesce logic (null/true/false manual over each feed value)
+  - status-control payloads, asserting exact keys
+  - drag payload exact keys `{arrival_date, updated_by, updated_at}`, plus a same-day drop making 0 writes
+  - Undo payload
+  - new chip text (no " · 1/2"; TENT/CONF/✓ labels)
+  - the feed never writes received_manual
+  - missing columns tolerated
+  - 0 writes on load
+- `pnpm build`. The repo uses npm (package-lock.json); do NOT add pnpm-lock.yaml.
+- Playwright in Chrome (channel 'chrome') on local dev with stubbed data, all writes intercepted:
+  - drag a chip to another day in month view and in week view, and check the payloads
+  - same-day drop makes 0 writes
+  - Undo
+  - all three statuses via the popup
+  - screenshot the three chip styles plus the legend key to `docs/screenshots/tpl-v13/`
+- PR body: summary, test count, screenshot list.
+
+## Boundaries
+- Desktop only. No secrets or .env. Don't touch other tabs, Line Hours, or existing migrations.

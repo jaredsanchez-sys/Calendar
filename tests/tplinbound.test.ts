@@ -8,9 +8,10 @@ import {
   sortLocationsForDisplay,
   stackIndex,
   isLocationVisible,
-  eventMarker,
+  displayReceived,
+  displayStatus,
   eventVisualClass,
-  truckPosition,
+  statusTag,
   noteTruck,
   chipText,
   mergeFeedRow,
@@ -154,54 +155,61 @@ describe('isLocationVisible — legend toggle is a view filter only', () => {
   });
 });
 
-describe('eventMarker / eventVisualClass — tentative / confirmed / received render', () => {
-  it('tentative = outline marker', () => {
-    expect(eventMarker({ type: 'tentative', received: false })).toBe('▽');
-    expect(eventVisualClass({ type: 'tentative', received: false })).toBe('tpl-tentative');
+describe('displayReceived — coalesce(received_manual, received) (spec §10a)', () => {
+  it('a null manual mark defers to the feed\'s received flag', () => {
+    expect(displayReceived({ received: false, receivedManual: null })).toBe(false);
+    expect(displayReceived({ received: true, receivedManual: null })).toBe(true);
+    expect(displayReceived({ received: false, receivedManual: undefined })).toBe(false);
   });
 
-  it('confirmed = solid marker', () => {
-    expect(eventMarker({ type: 'confirmed', received: false })).toBe('▼');
-    expect(eventVisualClass({ type: 'confirmed', received: false })).toBe('tpl-confirmed');
+  it('a manual true always wins, even if the feed still says not received', () => {
+    expect(displayReceived({ received: false, receivedManual: true })).toBe(true);
   });
 
-  it('received always shows the check, dimmed, regardless of type', () => {
-    expect(eventMarker({ type: 'confirmed', received: true })).toBe('✓');
-    expect(eventMarker({ type: 'tentative', received: true })).toBe('✓');
-    expect(eventVisualClass({ type: 'confirmed', received: true })).toBe('tpl-confirmed tpl-received');
+  it('a manual false always wins, even if the feed says received', () => {
+    expect(displayReceived({ received: true, receivedManual: false })).toBe(false);
   });
 });
 
-describe('truckPosition / chipText — same-site same-day POs never merge (945+946)', () => {
-  const items = [
-    { po: '945', locationCode: 'ABONTARIO', arrivalDate: '2026-12-29' },
-    { po: '946', locationCode: 'ABONTARIO', arrivalDate: '2026-12-29' },
-    { po: '941', locationCode: 'ABFTWORTH', arrivalDate: '2026-12-29' },
-  ];
-
-  it('numbers 945 and 946 as two distinct chips, 1/2 and 2/2', () => {
-    expect(truckPosition(items, '945')).toEqual({ index: 1, total: 2 });
-    expect(truckPosition(items, '946')).toEqual({ index: 2, total: 2 });
+describe('displayStatus / eventVisualClass / statusTag — tentative / confirmed / received render (spec §10d)', () => {
+  it('tentative', () => {
+    const it = { type: 'tentative' as const, received: false, receivedManual: null };
+    expect(displayStatus(it)).toBe('tentative');
+    expect(eventVisualClass(displayStatus(it))).toBe('tpl-tentative');
+    expect(statusTag(displayStatus(it))).toBe('TENT');
   });
 
-  it('a lone PO at its site is 1/1', () => {
-    expect(truckPosition(items, '941')).toEqual({ index: 1, total: 1 });
+  it('confirmed', () => {
+    const it = { type: 'confirmed' as const, received: false, receivedManual: null };
+    expect(displayStatus(it)).toBe('confirmed');
+    expect(eventVisualClass(displayStatus(it))).toBe('tpl-confirmed');
+    expect(statusTag(displayStatus(it))).toBe('▼ CONF');
   });
 
-  it('formats "[badge] PO# · supplier short · truck x/y"', () => {
-    const pos = truckPosition(items, '946');
-    expect(chipText({ po: '946', supplier: "Tuffy's" }, 'ONT', pos)).toBe('ONT 946 · Tuffy\'s · 2/2');
+  it('received (manual) wins over type regardless of tentative/confirmed', () => {
+    const confirmed = { type: 'confirmed' as const, received: false, receivedManual: true };
+    const tentative = { type: 'tentative' as const, received: false, receivedManual: true };
+    expect(displayStatus(confirmed)).toBe('received');
+    expect(displayStatus(tentative)).toBe('received');
+    expect(eventVisualClass('received')).toBe('tpl-received');
+    expect(statusTag('received')).toBe('✓');
   });
 
-  it('the private note\'s "truck X of Y" wins over PO order (live 945/946 notes)', () => {
-    const live = [
-      { po: '945', locationCode: 'ABONTARIO', arrivalDate: '2026-12-29', privateNote: 'NutriSource SFP stocking PO 2 of 6, Ontario, CA (truck 2 of 2). 1645 bags' },
-      { po: '946', locationCode: 'ABONTARIO', arrivalDate: '2026-12-29', privateNote: 'NutriSource SFP stocking PO 1 of 6, Ontario, CA (truck 1 of 2). 1644 bags' },
-    ];
-    expect(truckPosition(live, '946')).toEqual({ index: 1, total: 2 });
-    expect(truckPosition(live, '945')).toEqual({ index: 2, total: 2 });
-    expect(chipText({ po: '946', supplier: "Tuffy's" }, 'ONT', truckPosition(live, '946'))).toBe("ONT 946 · Tuffy's · 1/2");
+  it('received (feed, no manual mark yet) also shows received', () => {
+    const it = { type: 'confirmed' as const, received: true, receivedManual: null };
+    expect(displayStatus(it)).toBe('received');
+  });
+});
+
+describe('chipText — "[badge] PO# · supplier" with no truck suffix (spec §10c); noteTruck still parses the popup truck line', () => {
+  it('formats "[badge] PO# · supplier short", same-site same-day POs never merge (945+946)', () => {
+    expect(chipText({ po: '945', supplier: "Tuffy's" }, 'ONT')).toBe("ONT 945 · Tuffy's");
+    expect(chipText({ po: '946', supplier: "Tuffy's" }, 'ONT')).toBe("ONT 946 · Tuffy's");
+  });
+
+  it('noteTruck parses "truck X of Y" from the private note for the popup, independent of chip text', () => {
     expect(noteTruck('truck 3/4')).toEqual({ index: 3, total: 4 });
+    expect(noteTruck('NutriSource SFP stocking PO 1 of 6, Ontario, CA (truck 1 of 2). 1644 bags')).toEqual({ index: 1, total: 2 });
     expect(noteTruck('PO 2 of 6, full truck')).toBeNull();
   });
 });
@@ -306,5 +314,17 @@ describe('mergeFeedRow — app-edit hold on arrival_date/location_code; feed nev
     expect(patch.received).toBe(true);
     expect(patch.receivedDate).toBe('2026-12-29');
     expect(patch.cases).toBe(11);
+  });
+
+  it('never includes `received_manual`/`received_manual_at` — those are app-only (spec §10a)', () => {
+    const existing: StoredTplRow = {
+      arrivalDate: '2026-12-29',
+      sheetArrivalDate: '2026-12-29',
+      locationCode: 'ABONTARIO',
+      sheetLocationCode: 'ABONTARIO',
+    };
+    const patch = mergeFeedRow(existing, { ...baseFeed, received: true, receivedDate: '2026-12-29' });
+    expect('receivedManual' in patch).toBe(false);
+    expect('receivedManualAt' in patch).toBe(false);
   });
 });

@@ -62,3 +62,30 @@ Popup on click: all fields + the PO's private note. Edits allowed: arrival date,
 - Chip text: "[badge] PO# · supplier short · truck x/y" (e.g. "ONT 946 · Tuffy's · 1/2"). Color is never the only signal; the badge is always shown. Tentative = outline/light fill, Confirmed = solid.
 - Two POs to the same site on the same day (945+946 Ontario) show as two chips with the same badge, not merged.
 - Week view gives each location its own horizontal lane (row), with days as columns.
+
+## 10. v1.3 changes (Jared 12/22)
+Lifecycle has three states, and Jared drives each one manually:
+1. **Tentative**: the PO is placed but hasn't shipped. The date is an estimate. The feed inserts every PO in this state.
+2. **Confirmed**: the supplier has confirmed a delivery date. Jared drags the event to that date and marks it Confirmed.
+3. **Received/Shipped**: Jared marks this himself when the PO ships out.
+
+### 10a. Manual Received/Shipped
+- New migration 14 adds `received_manual boolean null` and `received_manual_at timestamptz` to tpl_inbound.
+- Displayed received = `coalesce(received_manual, received)`. The feed keeps writing `received` (PO Status Completed) and NEVER touches `received_manual`, so a manual mark always wins. The feed contract is unchanged.
+- The popup gets one status control with three buttons: Tentative / Confirmed / Received. Received sets `received_manual=true`; moving off Received sets it to false. Use targeted `.update().eq('po')` writes only.
+
+### 10b. Drag to reschedule
+- Chips can be dragged in both month and week view. A drop on a day writes ONLY `{arrival_date}` (plus updated_by/at). The existing shadow-column hold keeps that date until the sheet's date changes.
+- In week view, a drop on a different location's lane changes the date only, never the location.
+- Dropping on the same day is a no-op with 0 writes. Show a toast with an Undo.
+
+### 10c. Drop the "x/y" truck suffix
+- Remove `· 1/2` from chips. It reads like a date, and they're separate trucks anyway. Chip = "[badge] PO# · supplier", e.g. "ONT 945 · Tuffy's". The PO # already tells them apart.
+- Show the private note's truck text in the popup only.
+
+### 10d. Make the states obvious at a glance
+- **Tentative**: dashed border in the location color, transparent background, muted/italic text, label "TENT" at the start of the chip.
+- **Confirmed**: solid fill in the location color, bold white text, ▼, label "CONF".
+- **Received/Shipped**: grey fill, strikethrough text, ✓.
+- The legend shows a key for these three styles next to the location colors.
+- Color must not be the only signal: the label text differs for each state.

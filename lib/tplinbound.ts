@@ -28,6 +28,8 @@ export interface TplInboundItem {
   privateNote: string | null;
   received: boolean;
   receivedDate: string | null;
+  receivedManual: boolean | null;
+  receivedManualAt: string | null;
   pickupRef: string | null;
   palletDims: string | null;
   updatedBy: string | null;
@@ -140,61 +142,60 @@ export function isLocationVisible(code: string | null | undefined, hiddenCodes: 
   return !hiddenCodes.has(code ?? '');
 }
 
-// ----- Event look (spec §4, §9) ------------------------------------------------------------
+// ----- Event look / lifecycle status (spec §4, §9, §10) -------------------------------------
 
-export interface TplEventLook {
-  type: TplEventType;
+export type TplStatus = 'tentative' | 'confirmed' | 'received';
+
+export interface TplReceivedInput {
   received: boolean;
+  receivedManual?: boolean | null;
 }
 
-/** ▽ tentative, ▼ confirmed, ✓ received (received always wins — the calendar still shows history). */
-export function eventMarker(item: TplEventLook): '▽' | '▼' | '✓' {
-  if (item.received) return '✓';
-  return item.type === 'confirmed' ? '▼' : '▽';
+/**
+ * Displayed received = `coalesce(received_manual, received)` (spec §10a). The feed keeps writing
+ * `received` every run and never touches `received_manual`, so once Jared marks a PO Received by
+ * hand, that manual mark always wins over the feed — even if the feed hasn't caught up yet.
+ */
+export function displayReceived(item: TplReceivedInput): boolean {
+  return item.receivedManual ?? item.received;
 }
 
-export function eventVisualClass(item: TplEventLook): string {
-  const cls = [item.type === 'confirmed' ? 'tpl-confirmed' : 'tpl-tentative'];
-  if (item.received) cls.push('tpl-received');
-  return cls.join(' ');
+export interface TplStatusInput extends TplReceivedInput {
+  type: TplEventType;
 }
 
-// ----- Chip text (spec §9) -------------------------------------------------------------------
+/** The three-state lifecycle (spec §10): received (manual-or-feed) wins over tentative/confirmed. */
+export function displayStatus(item: TplStatusInput): TplStatus {
+  if (displayReceived(item)) return 'received';
+  return item.type === 'confirmed' ? 'confirmed' : 'tentative';
+}
 
-export interface TruckPosition {
+/** CSS class driving the chip's look for each lifecycle state (spec §10d). */
+export function eventVisualClass(status: TplStatus): string {
+  return `tpl-${status}`;
+}
+
+/** Label text shown at the start of the chip — color is never the only signal (spec §10d). */
+export function statusTag(status: TplStatus): string {
+  if (status === 'confirmed') return '▼ CONF';
+  if (status === 'received') return '✓';
+  return 'TENT';
+}
+
+// ----- Chip text (spec §9, §10c) -------------------------------------------------------------
+
+export interface TruckNote {
   index: number;
   total: number;
 }
 
-/**
- * "x/y" position among POs landing at the same site on the same day — e.g. 945+946 both to
- * ABONTARIO on 12/29 render as two chips, "1/2" and "2/2", ordered by PO number. Never merges
- * same-site/same-day POs into one chip.
- */
-// "truck 1 of 2" / "truck 1/2" in the PO's private note is the source of truth for truck
-// numbering (e.g. 946 is Ontario truck 1, 945 truck 2). Without one, fall back to PO order.
-export function noteTruck(note: string | null | undefined): TruckPosition | null {
+// "truck 1 of 2" / "truck 1/2" in the PO's private note — shown in the popup only (spec §10c);
+// the chip itself no longer carries a truck position.
+export function noteTruck(note: string | null | undefined): TruckNote | null {
   const m = /truck\s*(\d+)\s*(?:of|\/)\s*(\d+)/i.exec(note || '');
   if (!m) return null;
   const index = +m[1], total = +m[2];
   return index >= 1 && total >= index ? { index, total } : null;
-}
-
-export function truckPosition<T extends { po: string; locationCode: string | null; arrivalDate: string | null; privateNote?: string | null }>(
-  items: readonly T[],
-  po: string
-): TruckPosition {
-  const target = items.find((i) => i.po === po);
-  if (!target) return { index: 1, total: 1 };
-  const fromNote = noteTruck(target.privateNote);
-  if (fromNote) return fromNote;
-  const group = items
-    .filter((i) => i.locationCode === target.locationCode && i.arrivalDate === target.arrivalDate)
-    .slice()
-    .sort((a, b) => a.po.localeCompare(b.po, undefined, { numeric: true }));
-  const total = group.length;
-  const index = group.findIndex((i) => i.po === po) + 1;
-  return { index, total };
 }
 
 function supplierShort(supplier: string | null | undefined): string {
@@ -204,9 +205,9 @@ function supplierShort(supplier: string | null | undefined): string {
   return firstWord.length <= 16 ? firstWord : s.slice(0, 15) + '…';
 }
 
-/** "[badge] PO# · supplier short · truck x/y", e.g. "ONT 946 · Tuffy's · 1/2". Badge is always shown. */
-export function chipText(item: { po: string; supplier: string | null | undefined }, badge: string, position: TruckPosition): string {
-  return `${badge} ${item.po} · ${supplierShort(item.supplier)} · ${position.index}/${position.total}`;
+/** "[badge] PO# · supplier short", e.g. "ONT 946 · Tuffy's". Badge is always shown; no truck suffix (spec §10c). */
+export function chipText(item: { po: string; supplier: string | null | undefined }, badge: string): string {
+  return `${badge} ${item.po} · ${supplierShort(item.supplier)}`;
 }
 
 // ----- Feed merge / app-edit hold (TASK.md step 2, spec §6) -------------------------------
@@ -222,6 +223,10 @@ export function chipText(item: { po: string; supplier: string | null | undefined
 //  - unchanged from the shadow -> the source hasn't moved; the app's edit holds, patch omits it.
 //  - changed from the shadow -> the source genuinely moved; the feed overwrites the app's edit
 //    and updates the shadow to match, so the hold "releases" exactly when the sheet changes.
+//
+// `received_manual`/`received_manual_at` (spec §10a) are never part of a feed patch at all —
+// TplFeedPatch below has no such fields, so there's nothing for the feed to accidentally clobber;
+// a manual Received mark always wins over whatever `received` the feed keeps writing.
 
 export interface StoredTplRow {
   arrivalDate: string | null;
