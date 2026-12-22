@@ -416,7 +416,7 @@
   .tpl-chip:hover{filter:brightness(1.15)}
   .tpl-chip.tpl-tentative{border-style:dashed;background:transparent;color:var(--txt2);font-style:italic}
   .tpl-chip.tpl-confirmed{background:var(--tpl-color);border-style:solid;color:#fff;font-weight:700}
-  .tpl-chip.tpl-received{background:var(--surface3,#444);border-color:var(--line);color:var(--txt3);text-decoration:line-through}
+  .tpl-chip.tpl-received{background:var(--surface3,#444);border-color:var(--line);color:var(--txt2);text-decoration:line-through;text-decoration-color:var(--txt3)}
   .tpl-chip-marker{flex:0 0 auto}
   .tpl-chip-text{overflow:hidden;text-overflow:ellipsis}
   .tpl-status-key{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:2px 0 10px;font-size:10.5px}
