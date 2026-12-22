@@ -4,6 +4,7 @@ import * as tpole from './tentpole';
 import * as LH from './linehours';
 import * as LHPO from './poconfirm';
 import * as TPL from './tplinbound';
+import * as DUPO from './dupo';
 import { planDateWriteThrough } from './eventsync';
 import { SCHEDULE as LH_SCHEDULE } from './schedule';
 import type { PrototypeState } from './db';
@@ -150,6 +151,14 @@ let tplView='month';       // 'month' | 'week'
 let tplHiddenLocations=new Set();  // legend click toggles a code in/out — view filter only, never persisted
 let tplEditingPo=null;
 let tplEditingLegendCode=null;
+// ===== Duplicate-PO flag (TASK.md: a PO shouldn't be on both the ARC calendar and 3PL Inbound) =====
+// Pure matching lives in lib/dupo.ts; recomputed from the live `events`/`tplItems` arrays on every
+// renderAll() so the flag disappears the moment either side is fixed — no persisted state, no writes.
+let dupPoEntries=[];           // DUPO.DuplicatePo[] for the current render
+let dupEventPoMap=new Map();   // event object -> array of duplicated PO strings it carries
+let dupTplPoMap=new Map();     // tpl item object -> array of duplicated PO strings (always length 1)
+let dupCalTooltipByPo=new Map();  // po -> tooltip text for the calendar event's ⚠ badge
+let dupTplTooltipByPo=new Map();  // po -> tooltip text for the 3PL chip's ⚠ badge
 // ===== Line Hours archive (supabase/13_lh_archive.sql) — read-only + restore, never a delete.
 // Loaded lazily (only when the Archive panel is opened), never on page load — see
 // lhOpenArchive. An empty/missing array is shown as "nothing archived yet", never an error.
@@ -289,7 +298,8 @@ function renderCal(){
         const shipMark=(!isIB&&e.shipped)?'✓ ':'';
         const shipTitle=(!isIB&&e.shipped)?` · Shipped${e.shippedAt?' '+e.shippedAt:''}`:'';
         const dragAttr=(role==='admin'&&!e._bid)?'draggable="true" data-draggable="1"':'';
-        return `<div class="ev ${e._bid?'bid':e.type}${shippedCls}" data-ev="${e.id}" ${dragAttr} title="${e._bid?'Reminder':TYPE_LABEL[e.type]}: ${e.ship||''}${(isIB&&e.type!=='shipment'&&e.po)?' · PO '+e.po:''}${shipTitle}"><span class="ev-ic">${iconFor(e)}</span>${shipMark}${label}</div>`;
+        const dupBadge=dupPoBadgeHtml(dupEventPoMap.get(e),dupCalTooltipByPo);
+        return `<div class="ev ${e._bid?'bid':e.type}${shippedCls}" data-ev="${e.id}" ${dragAttr} title="${e._bid?'Reminder':TYPE_LABEL[e.type]}: ${e.ship||''}${(isIB&&e.type!=='shipment'&&e.po)?' · PO '+e.po:''}${shipTitle}"><span class="ev-ic">${iconFor(e)}</span>${shipMark}${label}${dupBadge}</div>`;
       }).join('')}
     </div>`;
   }
@@ -2756,6 +2766,50 @@ function renderTplLegend(){
     +(rest.length?`<span class="tpl-leg-group">AB</span>`:'')
     +rest.map(chip).join('');
 }
+// Recomputes which POs are on both the ARC calendar and 3PL Inbound right now, from the live
+// `events`/`tplItems` arrays — called once per renderAll() so the flag always reflects current
+// state (fixing either side, or marking a 3PL row Received, makes it disappear on the next render).
+function tplRecomputeDuplicates(){
+  dupPoEntries=tplAvailable?DUPO.findDuplicatePos(events,tplItems):[];
+  dupEventPoMap=new Map();dupTplPoMap=new Map();dupCalTooltipByPo=new Map();dupTplTooltipByPo=new Map();
+  const locs=tplDisplayLocations();
+  for(const entry of dupPoEntries){
+    dupCalTooltipByPo.set(entry.po,DUPO.calendarBadgeTooltip(entry.po,entry.tplItems,locs));
+    dupTplTooltipByPo.set(entry.po,DUPO.tplBadgeTooltip(entry.po,entry.events));
+    for(const ev of entry.events){
+      const arr=dupEventPoMap.get(ev)||[];arr.push(entry.po);dupEventPoMap.set(ev,arr);
+    }
+    for(const it of entry.tplItems){
+      const arr=dupTplPoMap.get(it)||[];arr.push(entry.po);dupTplPoMap.set(it,arr);
+    }
+  }
+}
+function dupPoBadgeHtml(pos,tooltipByPo){
+  if(!pos||!pos.length)return'';
+  const title=pos.map(p=>tooltipByPo.get(p)).filter(Boolean).join(' ');
+  return `<span class="dup-po-badge" data-duppo="${escH(pos.join(','))}" title="${escH(title)}">⚠</span>`;
+}
+// Same wording as DUPO.bannerText, but with each PO number as a clickable button instead of
+// plain text, so the banner can jump straight to that PO's 3PL popup.
+function renderDupPoBanner(){
+  const n=dupPoEntries.length;
+  let html='';
+  if(n){
+    const list=dupPoEntries.map(d=>`<button type="button" class="dup-po-link" data-duppo-jump="${escH(d.po)}">${escH(d.po)}</button>`).join(', ');
+    html=`⚠ ${n} PO${n===1?'':'s'} ${n===1?'is':'are'} on both the ARC calendar and 3PL Inbound: ${list}. Each should be in only one place.`;
+  }
+  for(const sel of ['#calDupBanner','#tplDupBanner']){
+    const el=$(sel); if(!el)continue;
+    el.innerHTML=html;
+    el.style.display=html?'':'none';
+  }
+}
+document.addEventListener('click',e=>{
+  const btn=e.target&&e.target.closest&&e.target.closest('[data-duppo-jump]');
+  if(!btn)return;
+  switchTab('tpl');
+  openTplEvent(btn.dataset.duppoJump);
+});
 function tplDayChipsHtml(ds,onlyLocCode){
   let dayItems=tplItems.filter(it=>it.arrivalDate===ds);
   dayItems=onlyLocCode
@@ -2771,8 +2825,9 @@ function tplDayChipsHtml(ds,onlyLocCode){
     const status=TPL.displayStatus(it);
     const tag=TPL.statusTag(status);
     const cls=TPL.eventVisualClass(status);
+    const badge=dupPoBadgeHtml(dupTplPoMap.get(it),dupTplTooltipByPo);
     return `<div class="tpl-chip ${cls}" draggable="true" data-tplpo="${escH(it.po)}" style="--tpl-color:${escH(style.color)}" title="${escH(text)}">`
-      +`<span class="tpl-chip-marker">${tag}</span><span class="tpl-chip-text">${escH(text)}</span></div>`;
+      +`<span class="tpl-chip-marker">${tag}</span><span class="tpl-chip-text">${escH(text)}</span>${badge}</div>`;
   }).join('');
 }
 function renderTplCalendar(){
@@ -2820,6 +2875,7 @@ function openTplEvent(po){
   const style=TPL.locationStyle(it.locationCode,tplLocations);
   $('#tplEvTitle').textContent=`${style.badge} PO ${it.po}`;
   $('#tplEvSupplier').textContent=it.supplier||'—';
+  tplRenderDupWarning(it);
   $('#tplEvDate').value=it.arrivalDate||'';
   const locs=tplDisplayLocations();
   let optsHtml=locs.map(l=>`<option value="${escH(l.code)}" ${l.code===it.locationCode?'selected':''}>${escH(l.badge)} ${escH(l.name)}</option>`).join('');
@@ -2844,9 +2900,29 @@ function openTplEvent(po){
   $('#tplEventOverlay').classList.add('on');
 }
 function tplCloseEvent(){ $('#tplEventOverlay').classList.remove('on'); tplEditingPo=null; }
+// Popup warning line (TASK.md UI #3): names the matching calendar event(s) for a PO that's also
+// on the ARC calendar. Reads the dup map built by the last renderAll() — never a fresh DB read.
+function tplRenderDupWarning(it){
+  const el=$('#tplEvDupWarning'); if(!el)return;
+  const pos=dupTplPoMap.get(it);
+  const entry=pos&&pos.length?dupPoEntries.find(d=>d.po===pos[0]):null;
+  if(!entry){el.style.display='none';el.textContent='';return;}
+  el.textContent=DUPO.popupWarningText(entry.po,entry.events);
+  el.style.display='';
+}
 function tplRenderStatusControl(it){
   const status=TPL.displayStatus(it);
   $$('#tplEvStatusControl button').forEach(b=>b.classList.toggle('on',b.dataset.tplstatus===status));
+}
+// tplSetStatus/tplMoveItem only redraw the tpl+main calendars, not a full renderAll() — so they must
+// recompute the duplicate-PO flag themselves (TASK.md: flag must disappear live, no reload) and
+// refresh the open popup's warning line too, since the overlay can stay open through a status change.
+function tplRefreshDuplicatesAfterTplChange(it){
+  tplRecomputeDuplicates();
+  renderCal();
+  renderTplCalendar();
+  renderDupPoBanner();
+  if(it)tplRenderDupWarning(it);
 }
 // The popup's 3-button status control (spec §10a). Tentative<->Confirmed while not Received is a
 // plain type flip (updateTplInboundType, never touches received_manual). Moving onto or off of
@@ -2869,7 +2945,7 @@ function tplSetStatus(newStatus){
     void db.updateTplInboundType(it.po,newStatus,tplEditor(),now).catch(()=>{});
   }
   tplRenderStatusControl(it);
-  renderTplCalendar();
+  tplRefreshDuplicatesAfterTplChange(it);
 }
 function openTplLegendEdit(code){
   const loc=tplLocations.find(l=>l.code===code)||TPL.DEFAULT_TPL_LOCATIONS.find(l=>l.code===code)||{code,name:code,color:TPL.UNASSIGNED_COLOR,address:''};
@@ -2893,12 +2969,12 @@ function tplMoveItem(po,newDate){
   const now=getNow().toISOString();
   it.arrivalDate=newDate; it.updatedAt=now;
   void db.updateTplInboundDate(po,newDate,tplEditor(),now).catch(()=>{});
-  renderTplCalendar();
+  tplRefreshDuplicatesAfterTplChange();
   showToast(`Moved PO ${po} to ${tplFmtDayLabel(newDate)}`,{onUndo:()=>{
     const now2=getNow().toISOString();
     it.arrivalDate=oldDate; it.updatedAt=now2;
     void db.updateTplInboundDate(po,oldDate,tplEditor(),now2).catch(()=>{});
-    renderTplCalendar();
+    tplRefreshDuplicatesAfterTplChange();
   }});
 }
 function tplOnDragStart(e){
@@ -3141,9 +3217,11 @@ async function loadPersisted(){
 function renderAll(){
   $('#app').classList.toggle('admin',role==='admin');
   syncBidMarker();  // recompute the single auto bid marker before drawing anything
+  tplRecomputeDuplicates();  // must run before renderCal/renderTplCalendar so their ⚠ badges are current
   renderCal();renderDockSummary();renderPosted();renderArcPallets();renderInbound();renderCompleted();
   renderLineHoursShell();renderLineHoursItems();renderLineHoursCalendar();
   renderTplShell();renderTplCalendar();
+  renderDupPoBanner();
   // persist() no longer fires on every render — multi-user safety requires surgical writes
   // from each mutation handler instead of full-state pushes. backupToLocalStorage hooks into
   // the 'arc-ops-state-changed' event dispatched by every db.xxx surgical write.

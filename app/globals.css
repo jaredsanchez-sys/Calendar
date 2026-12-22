@@ -434,6 +434,13 @@
   .tpl-week-lane-label{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:600;color:var(--txt2);padding:6px 4px}
   .tpl-week-cell{background:var(--surface2);border:1px solid var(--line);border-radius:6px;min-height:44px;padding:4px}
 
+  /* ===== Duplicate PO flag (on both the ARC calendar and 3PL Inbound) ===== */
+  .dup-po-badge{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;font-size:9px;line-height:1;border-radius:3px;padding:1px 3px;margin-left:3px;background:rgba(239,68,68,.16);border:1px solid var(--danger);color:#fcd34d;cursor:help}
+  .dup-po-banner{background:rgba(239,68,68,.12);border:1px solid var(--danger);color:#fca5a5;border-radius:var(--radius);padding:10px 14px;margin-bottom:12px;font-size:12.5px;line-height:1.5}
+  .dup-po-link{background:none;border:none;padding:0;margin:0 1px;font:inherit;font-weight:700;color:#fcd34d;text-decoration:underline;cursor:pointer}
+  .dup-po-link:hover{color:#fde68a}
+  .dup-po-warning{font-size:11.5px;color:#fca5a5;background:rgba(239,68,68,.12);border:1px solid var(--danger);border-radius:6px;padding:7px 10px;margin:-2px 0 2px}
+
   /* ===== Phones & tablets =====
      Every rule below is gated on a touch-only device (no hover, coarse pointer),
      so desktop browsers — at any window size — render exactly as before. */
