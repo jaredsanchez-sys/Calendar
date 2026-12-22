@@ -2766,12 +2766,12 @@ function tplDayChipsHtml(ds,onlyLocCode){
   );
   return dayItems.map(it=>{
     const style=TPL.locationStyle(it.locationCode,tplLocations);
-    const pos=TPL.truckPosition(tplItems,it.po);
-    const text=TPL.chipText(it,style.badge,pos);
-    const marker=TPL.eventMarker(it);
-    const cls=TPL.eventVisualClass(it);
-    return `<div class="tpl-chip ${cls}" data-tplpo="${escH(it.po)}" style="--tpl-color:${escH(style.color)}" title="${escH(text)}">`
-      +`<span class="tpl-chip-marker">${marker}</span><span class="tpl-chip-text">${escH(text)}</span></div>`;
+    const text=TPL.chipText(it,style.badge);
+    const status=TPL.displayStatus(it);
+    const tag=TPL.statusTag(status);
+    const cls=TPL.eventVisualClass(status);
+    return `<div class="tpl-chip ${cls}" draggable="true" data-tplpo="${escH(it.po)}" style="--tpl-color:${escH(style.color)}" title="${escH(text)}">`
+      +`<span class="tpl-chip-marker">${tag}</span><span class="tpl-chip-text">${escH(text)}</span></div>`;
   }).join('');
 }
 function renderTplCalendar(){
@@ -2802,7 +2802,7 @@ function renderTplCalendar(){
     let html=`<div class="tpl-week-row tpl-week-head"><div></div>${days.map(d=>`<div class="tpl-week-daylbl${iso(d)===iso(today)?' today':''}">${DOW[d.getDay()]} ${d.getMonth()+1}/${d.getDate()}</div>`).join('')}</div>`;
     html+=visibleLocs.map(loc=>`<div class="tpl-week-row">`
       +`<div class="tpl-week-lane-label"><i class="dot" style="background:${escH(loc.color)}"></i>${escH(loc.badge)}</div>`
-      +days.map(d=>`<div class="tpl-week-cell">${tplDayChipsHtml(iso(d),loc.code)}</div>`).join('')
+      +days.map(d=>`<div class="tpl-week-cell" data-tpldate="${iso(d)}">${tplDayChipsHtml(iso(d),loc.code)}</div>`).join('')
       +`</div>`).join('');
     weekEl.innerHTML=html;
   }
@@ -2826,10 +2826,15 @@ function openTplEvent(po){
     optsHtml+=`<option value="${escH(it.locationCode)}" selected>${escH(it.locationCode)} (unassigned)</option>`;
   }
   $('#tplEvLocation').innerHTML=optsHtml;
-  $('#tplEvStatusBadge').textContent=it.received?'✓ Received':(it.type==='confirmed'?'▼ Confirmed':'▽ Tentative');
-  $('#tplEvToggleStatus').textContent=it.type==='confirmed'?'Mark Tentative':'Mark Confirmed';
+  tplRenderStatusControl(it);
   $('#tplEvNote').value=it.note||'';
   $('#tplEvPrivateNote').textContent=it.privateNote||'—';
+  const truck=TPL.noteTruck(it.privateNote);
+  const truckEl=$('#tplEvTruck');
+  if(truckEl){
+    if(truck){truckEl.style.display='';truckEl.textContent=`Truck ${truck.index} of ${truck.total}`;}
+    else{truckEl.style.display='none';truckEl.textContent='';}
+  }
   $('#tplEvPickupRef').value=it.pickupRef||'';
   $('#tplEvPallets').value=it.pallets!=null?it.pallets:'';
   $('#tplEvWeight').value=it.weightLb!=null?it.weightLb:'';
@@ -2838,6 +2843,33 @@ function openTplEvent(po){
   $('#tplEventOverlay').classList.add('on');
 }
 function tplCloseEvent(){ $('#tplEventOverlay').classList.remove('on'); tplEditingPo=null; }
+function tplRenderStatusControl(it){
+  const status=TPL.displayStatus(it);
+  $$('#tplEvStatusControl button').forEach(b=>b.classList.toggle('on',b.dataset.tplstatus===status));
+}
+// The popup's 3-button status control (spec §10a). Tentative<->Confirmed while not Received is a
+// plain type flip (updateTplInboundType, never touches received_manual). Moving onto or off of
+// Received goes through updateTplInboundReceived instead — see lib/db.ts for the exact payloads.
+function tplSetStatus(newStatus){
+  const it=tplItems.find(i=>i.po===tplEditingPo); if(!it)return;
+  const current=TPL.displayStatus(it);
+  if(current===newStatus)return;
+  const now=getNow().toISOString();
+  if(newStatus==='received'){
+    it.receivedManual=true; it.receivedManualAt=now; it.updatedAt=now;
+    void db.updateTplInboundReceived(it.po,true,now,null,now).catch(()=>{});
+  }else if(current==='received'){
+    const typeChanged=it.type!==newStatus;
+    it.receivedManual=false; it.receivedManualAt=now; it.updatedAt=now;
+    if(typeChanged)it.type=newStatus;
+    void db.updateTplInboundReceived(it.po,false,now,null,now,typeChanged?newStatus:undefined).catch(()=>{});
+  }else{
+    it.type=newStatus; it.updatedAt=now;
+    void db.updateTplInboundType(it.po,newStatus,null,now).catch(()=>{});
+  }
+  tplRenderStatusControl(it);
+  renderTplCalendar();
+}
 function openTplLegendEdit(code){
   const loc=tplLocations.find(l=>l.code===code)||TPL.DEFAULT_TPL_LOCATIONS.find(l=>l.code===code)||{code,name:code,color:TPL.UNASSIGNED_COLOR,address:''};
   tplEditingLegendCode=code;
@@ -2847,10 +2879,70 @@ function openTplLegendEdit(code){
   $('#tplLegAddress').value=loc.address||'';
   $('#tplLegendOverlay').classList.add('on');
 }
+// ===== Drag a TPL chip to another day to reschedule (writes arrival_date only — never location) =====
+let tplDragPo=null, tplDragSuppressClick=false;
+function tplFmtDayLabel(ds){
+  const[y,m,d]=ds.split('-').map(Number);
+  return `${DOW[new Date(y,m-1,d).getDay()]} ${m}/${d}`;
+}
+function tplMoveItem(po,newDate){
+  const it=tplItems.find(i=>i.po===po); if(!it)return;
+  const oldDate=it.arrivalDate;
+  if(oldDate===newDate)return;
+  const now=getNow().toISOString();
+  it.arrivalDate=newDate; it.updatedAt=now;
+  void db.updateTplInboundDate(po,newDate,null,now).catch(()=>{});
+  renderTplCalendar();
+  showToast(`Moved PO ${po} to ${tplFmtDayLabel(newDate)}`,{onUndo:()=>{
+    const now2=getNow().toISOString();
+    it.arrivalDate=oldDate; it.updatedAt=now2;
+    void db.updateTplInboundDate(po,oldDate,null,now2).catch(()=>{});
+    renderTplCalendar();
+  }});
+}
+function tplOnDragStart(e){
+  const chip=e.target.closest('.tpl-chip[data-tplpo]');
+  if(!chip){e.preventDefault();return;}
+  tplDragPo=chip.dataset.tplpo;
+  e.dataTransfer.effectAllowed='move';
+  try{e.dataTransfer.setData('text/plain',tplDragPo);}catch(_){}
+  chip.style.opacity='.4';
+}
+function tplOnDragEnd(e){
+  const chip=e.target.closest('.tpl-chip');if(chip)chip.style.opacity='';
+  $$('.tpl-drop-target').forEach(c=>c.classList.remove('tpl-drop-target'));
+  tplDragPo=null;
+  tplDragSuppressClick=true;
+  setTimeout(()=>{tplDragSuppressClick=false;},0);
+}
+function tplOnDragOver(e){
+  if(tplDragPo==null)return;
+  const cell=e.target.closest('[data-tpldate]');if(!cell)return;
+  e.preventDefault();e.dataTransfer.dropEffect='move';
+  $$('.tpl-drop-target').forEach(c=>{if(c!==cell)c.classList.remove('tpl-drop-target');});
+  cell.classList.add('tpl-drop-target');
+}
+function tplOnDrop(e){
+  if(tplDragPo==null)return;
+  const cell=e.target.closest('[data-tpldate]');if(!cell)return;
+  e.preventDefault();
+  const po=tplDragPo;
+  tplMoveItem(po,cell.dataset.tpldate);
+}
+$('#tplCalMonth')?.addEventListener('dragstart',tplOnDragStart);
+$('#tplCalMonth')?.addEventListener('dragend',tplOnDragEnd);
+$('#tplCalMonth')?.addEventListener('dragover',tplOnDragOver);
+$('#tplCalMonth')?.addEventListener('drop',tplOnDrop);
+$('#tplCalWeek')?.addEventListener('dragstart',tplOnDragStart);
+$('#tplCalWeek')?.addEventListener('dragend',tplOnDragEnd);
+$('#tplCalWeek')?.addEventListener('dragover',tplOnDragOver);
+$('#tplCalWeek')?.addEventListener('drop',tplOnDrop);
 $('#tplCalMonth')?.addEventListener('click',e=>{
+  if(tplDragSuppressClick)return;
   const chip=e.target.closest('.tpl-chip'); if(chip)openTplEvent(chip.dataset.tplpo);
 });
 $('#tplCalWeek')?.addEventListener('click',e=>{
+  if(tplDragSuppressClick)return;
   const chip=e.target.closest('.tpl-chip'); if(chip)openTplEvent(chip.dataset.tplpo);
 });
 $('#tplLegend')?.addEventListener('click',e=>{
@@ -2873,15 +2965,9 @@ $('#tplViewToggle')?.addEventListener('click',e=>{
   renderTplCalendar();
 });
 $('#tplEvCancel')?.addEventListener('click',tplCloseEvent);
-$('#tplEvToggleStatus')?.addEventListener('click',()=>{
-  const it=tplItems.find(i=>i.po===tplEditingPo); if(!it)return;
-  const newType=it.type==='confirmed'?'tentative':'confirmed';
-  const now=getNow().toISOString();
-  it.type=newType; it.updatedAt=now;
-  void db.updateTplInboundType(it.po,newType,null,now).catch(()=>{});
-  $('#tplEvStatusBadge').textContent=it.received?'✓ Received':(newType==='confirmed'?'▼ Confirmed':'▽ Tentative');
-  $('#tplEvToggleStatus').textContent=newType==='confirmed'?'Mark Tentative':'Mark Confirmed';
-  renderTplCalendar();
+$('#tplEvStatusControl')?.addEventListener('click',e=>{
+  const b=e.target.closest('[data-tplstatus]'); if(!b)return;
+  tplSetStatus(b.dataset.tplstatus);
 });
 $('#tplEvSave')?.addEventListener('click',()=>{
   const it=tplItems.find(i=>i.po===tplEditingPo); if(!it)return;
@@ -3005,7 +3091,7 @@ if(typeof window!=='undefined'){
 // Transient toast (distinct from the persistent showSaveFailed banner above) — used by the
 // calendar -> Line Hours date write-through to confirm which items changed.
 let toastTimer=null;
-function showToast(msg){
+function showToast(msg,opts){
   let el=document.getElementById('dbToast');
   if(!el){
     el=document.createElement('div');
@@ -3013,7 +3099,18 @@ function showToast(msg){
     el.style.cssText='position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:99998;background:#111827;color:#fff;padding:9px 16px;border-radius:8px;font:500 13px -apple-system,Segoe UI,Roboto,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.25)';
     document.body.appendChild(el);
   }
-  el.textContent=msg;
+  if(opts&&opts.onUndo){
+    el.textContent='';
+    const span=document.createElement('span');
+    span.textContent=msg+' · ';
+    const btn=document.createElement('button');
+    btn.textContent='Undo';
+    btn.style.cssText='background:none;border:none;color:#93c5fd;font:inherit;font-weight:700;cursor:pointer;padding:0';
+    btn.addEventListener('click',()=>{ el.style.display='none'; clearTimeout(toastTimer); opts.onUndo(); });
+    el.appendChild(span); el.appendChild(btn);
+  }else{
+    el.textContent=msg;
+  }
   el.style.display='';
   clearTimeout(toastTimer);
   toastTimer=setTimeout(()=>{ if(el)el.style.display='none'; },4000);

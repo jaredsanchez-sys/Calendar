@@ -412,13 +412,20 @@
   .tpl-leg-edit{border:none;background:none;color:var(--txt3);cursor:pointer;font-size:11px;padding:2px 4px}
   .tpl-leg-edit:hover{color:var(--txt)}
   .tpl-leg-group{font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--txt3);margin-left:4px}
-  .tpl-chip{--tpl-color:#9aa1a9;display:flex;align-items:center;gap:5px;font-size:10.5px;line-height:1.3;border-radius:5px;padding:2px 6px;margin-bottom:3px;background:color-mix(in srgb,var(--tpl-color) 18%,transparent);border:1px solid var(--tpl-color);color:var(--txt);cursor:pointer;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  .tpl-chip{--tpl-color:#9aa1a9;display:flex;align-items:center;gap:5px;font-size:10.5px;line-height:1.3;border-radius:5px;padding:2px 6px;margin-bottom:3px;border:1px solid var(--tpl-color);color:var(--txt);cursor:pointer;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
   .tpl-chip:hover{filter:brightness(1.15)}
-  .tpl-chip.tpl-tentative{border-style:dashed;background:transparent}
-  .tpl-chip.tpl-confirmed{background:color-mix(in srgb,var(--tpl-color) 28%,transparent)}
-  .tpl-chip.tpl-received{opacity:.55}
+  .tpl-chip.tpl-tentative{border-style:dashed;background:transparent;color:var(--txt2);font-style:italic}
+  .tpl-chip.tpl-confirmed{background:var(--tpl-color);border-style:solid;color:#fff;font-weight:700}
+  .tpl-chip.tpl-received{background:var(--surface3,#444);border-color:var(--line);color:var(--txt3);text-decoration:line-through}
   .tpl-chip-marker{flex:0 0 auto}
   .tpl-chip-text{overflow:hidden;text-overflow:ellipsis}
+  .tpl-status-key{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:2px 0 10px;font-size:10.5px}
+  .tpl-chip.tpl-key-sample{cursor:default;margin-bottom:0}
+  .tpl-status-control{display:flex;gap:4px}
+  .tpl-status-control button{flex:1;padding:6px 8px;border-radius:6px;border:1px solid var(--line);background:var(--surface2);color:var(--txt2);font-size:12px;cursor:pointer}
+  .tpl-status-control button:hover{border-color:var(--accent)}
+  .tpl-status-control button.on{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  .tpl-drop-target{outline:2px dashed var(--accent);outline-offset:-2px;background:rgba(124,108,255,.08)}
   .tpl-week{display:flex;flex-direction:column;gap:4px}
   .tpl-week-row{display:grid;grid-template-columns:90px repeat(7,1fr);gap:6px;align-items:start}
   .tpl-week-head{align-items:center}

@@ -71,6 +71,7 @@ import {
   updateTplInboundLocation,
   updateTplInboundNote,
   updateTplInboundManual,
+  updateTplInboundReceived,
   saveTplLocation,
 } from '../lib/db';
 
@@ -149,6 +150,38 @@ describe('updateTplInboundManual — pickup ref / pallets / weight / pallet dims
   });
 });
 
+describe('updateTplInboundReceived — the status-control Received transition (spec §10a)', () => {
+  it('marking Received writes exactly received_manual/received_manual_at/updated_by/updated_at, never type', async () => {
+    await updateTplInboundReceived('945', true, '2026-12-21T12:00:00.000Z', 'Jared', '2026-12-21T12:00:00.000Z');
+    expect(updateCalls).toHaveLength(1);
+    const call = updateCalls[0];
+    expect(call.table).toBe('tpl_inbound');
+    expect(Object.keys(call.row).sort()).toEqual(['received_manual', 'received_manual_at', 'updated_at', 'updated_by']);
+    expect(call.row).toEqual({
+      received_manual: true,
+      received_manual_at: '2026-12-21T12:00:00.000Z',
+      updated_by: 'Jared',
+      updated_at: '2026-12-21T12:00:00.000Z',
+    });
+    expect(call.eqCol).toBe('po');
+    expect(call.eqVal).toBe('945');
+  });
+
+  it('moving off Received without a type change writes received_manual=false and no type key', async () => {
+    await updateTplInboundReceived('945', false, '2026-12-21T12:00:00.000Z', 'Jared', '2026-12-21T12:00:00.000Z');
+    const call = updateCalls[0];
+    expect(Object.keys(call.row).sort()).toEqual(['received_manual', 'received_manual_at', 'updated_at', 'updated_by']);
+    expect(call.row.received_manual).toBe(false);
+  });
+
+  it('moving off Received into a specific type also writes that type', async () => {
+    await updateTplInboundReceived('945', false, '2026-12-21T12:00:00.000Z', 'Jared', '2026-12-21T12:00:00.000Z', 'confirmed');
+    const call = updateCalls[0];
+    expect(Object.keys(call.row).sort()).toEqual(['received_manual', 'received_manual_at', 'type', 'updated_at', 'updated_by']);
+    expect(call.row.type).toBe('confirmed');
+  });
+});
+
 describe('saveTplLocation — legend edit saves only that row', () => {
   it('updates name/color for an existing code', async () => {
     locations = [{ code: 'TQL', name: 'TQL Cross-Dock', color: '#2a9d8f' }];
@@ -214,6 +247,31 @@ describe('loadTplInboundData — missing table or empty result is an empty state
     expect(result.items).toHaveLength(1);
     expect(result.items[0]).toMatchObject({ po: '945', locationCode: 'ABONTARIO', sheetArrivalDate: '2026-12-29' });
     expect(result.locations[0]).toEqual({ code: 'ABONTARIO', name: 'AB Ontario, CA', color: '#3b82f6', badge: 'ONT', address: '', sortOrder: 1 });
+  });
+
+  it('maps received_manual/received_manual_at when present', async () => {
+    items = [{
+      po: '945', supplier: 'NutriSource', location_code: 'ABONTARIO', arrival_date: '2026-12-29',
+      type: 'tentative', cases: 10, pallets: null, weight_lb: null, line_count: 2, note: null,
+      private_note: 'Ontario, CA', received: false, received_date: null, pickup_ref: null,
+      pallet_dims: null, updated_by: null, updated_at: '2026-12-21T00:00:00.000Z',
+      sheet_arrival_date: '2026-12-29', sheet_location_code: 'ABONTARIO',
+      received_manual: true, received_manual_at: '2026-12-22T00:00:00.000Z',
+    }];
+    const result = await loadTplInboundData();
+    expect(result.items[0]).toMatchObject({ receivedManual: true, receivedManualAt: '2026-12-22T00:00:00.000Z' });
+  });
+
+  it('tolerates received_manual/received_manual_at missing (migration 14 not yet run) as null, without erroring', async () => {
+    items = [{
+      po: '945', supplier: 'NutriSource', location_code: 'ABONTARIO', arrival_date: '2026-12-29',
+      type: 'tentative', cases: 10, pallets: null, weight_lb: null, line_count: 2, note: null,
+      private_note: 'Ontario, CA', received: false, received_date: null, pickup_ref: null,
+      pallet_dims: null, updated_by: null, updated_at: '2026-12-21T00:00:00.000Z',
+      sheet_arrival_date: '2026-12-29', sheet_location_code: 'ABONTARIO',
+    }];
+    const result = await loadTplInboundData();
+    expect(result.items[0]).toMatchObject({ receivedManual: null, receivedManualAt: null });
   });
 
   it('propagates a real (non-missing-table) error', async () => {

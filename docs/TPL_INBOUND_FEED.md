@@ -53,8 +53,15 @@ again — so a manual "Mark Confirmed" in the app is never clobbered. The feed h
 "confirmed"; that flag is set by Jared by hand when the 3PL's ready-for-pickup email arrives.
 
 **Never written by the feed at all:** `note`, `pickup_ref`, `pallets`, `weight_lb`,
-`pallet_dims`, `updated_by`, `updated_at`. Those are app-only fields the feed must not touch on
-insert or update (leave them unset on insert; omit them from the UPDATE).
+`pallet_dims`, `updated_by`, `updated_at`, `received_manual`, `received_manual_at`. Those are
+app-only fields the feed must not touch on insert or update (leave them unset on insert; omit
+them from the UPDATE).
+
+`received_manual`/`received_manual_at` (added by `supabase/14_tpl_received_manual.sql`, app
+spec §10a) are the app's manual "mark Received by hand" fields — the displayed received state is
+`coalesce(received_manual, received)`, so the feed continuing to write its own `received`/
+`received_date` every run (per the "always overwritten" group above) is correct and expected; it
+just never wins once Jared has set `received_manual` by hand.
 
 ## tpl_locations
 Read-only from the feed's perspective — never write to it. If a PO resolves to a location code

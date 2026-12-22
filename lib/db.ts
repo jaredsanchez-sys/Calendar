@@ -1173,6 +1173,8 @@ interface TplInboundRow {
   private_note: string | null;
   received: boolean;
   received_date: string | null;
+  received_manual?: boolean | null;
+  received_manual_at?: string | null;
   pickup_ref: string | null;
   pallet_dims: string | null;
   updated_by: string | null;
@@ -1205,6 +1207,11 @@ function tplInboundFromRow(r: TplInboundRow): TplInboundItem {
     privateNote: r.private_note ?? null,
     received: !!r.received,
     receivedDate: r.received_date ?? null,
+    // supabase/14_tpl_received_manual.sql — same "missing column -> omitted key" tolerance as
+    // po_status/hold_until above: before that migration runs, select('*') simply omits these
+    // keys, so they come back null rather than erroring.
+    receivedManual: 'received_manual' in r ? r.received_manual ?? null : null,
+    receivedManualAt: 'received_manual_at' in r ? r.received_manual_at ?? null : null,
     pickupRef: r.pickup_ref ?? null,
     palletDims: r.pallet_dims ?? null,
     updatedBy: r.updated_by ?? null,
@@ -1272,6 +1279,34 @@ export async function updateTplInboundType(
     .from('tpl_inbound')
     .update({ type, updated_by: updatedBy, updated_at: updatedAt })
     .eq('po', po);
+  if (error) throw reportWriteFailure(error);
+  mirrorLocalBackupHint();
+}
+
+/**
+ * The popup's 3-button status control (spec §10a), for the two transitions that touch
+ * `received_manual`: marking Received (`receivedManual=true`, no `type`), and moving off Received
+ * back to Tentative/Confirmed (`receivedManual=false`, plus `type` only when it's actually
+ * changing — the plain Tentative<->Confirmed toggle while NOT on Received goes through
+ * updateTplInboundType instead, which never touches `received_manual`).
+ */
+export async function updateTplInboundReceived(
+  po: string,
+  receivedManual: boolean,
+  receivedManualAt: string,
+  updatedBy: string | null,
+  updatedAt: string,
+  type?: 'tentative' | 'confirmed'
+): Promise<void> {
+  const sb = getSupabase();
+  const row: Record<string, unknown> = {
+    received_manual: receivedManual,
+    received_manual_at: receivedManualAt,
+    updated_by: updatedBy,
+    updated_at: updatedAt,
+  };
+  if (type) row.type = type;
+  const { error } = await sb.from('tpl_inbound').update(row).eq('po', po);
   if (error) throw reportWriteFailure(error);
   mirrorLocalBackupHint();
 }

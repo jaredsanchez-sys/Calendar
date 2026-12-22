@@ -12,6 +12,7 @@ const dbCalls = {
   updateTplInboundLocation: vi.fn(),
   updateTplInboundNote: vi.fn(),
   updateTplInboundManual: vi.fn(),
+  updateTplInboundReceived: vi.fn(),
   saveTplLocation: vi.fn(),
 };
 
@@ -95,6 +96,10 @@ vi.mock('../lib/db', () => ({
   },
   updateTplInboundManual: (...a: unknown[]) => {
     dbCalls.updateTplInboundManual(...a);
+    return Promise.resolve();
+  },
+  updateTplInboundReceived: (...a: unknown[]) => {
+    dbCalls.updateTplInboundReceived(...a);
     return Promise.resolve();
   },
   saveTplLocation: (...a: unknown[]) => {
@@ -254,9 +259,9 @@ describe('3PL Inbound — event rendering', () => {
     const chip946 = $('[data-tplpo="946"]')!;
     const chip950 = $('[data-tplpo="950"]')!;
     expect(chip945.className).toContain('tpl-tentative');
-    expect(chip945.textContent).toContain('▽');
+    expect(chip945.textContent).toContain('TENT');
     expect(chip946.className).toContain('tpl-confirmed');
-    expect(chip946.textContent).toContain('▼');
+    expect(chip946.textContent).toContain('▼ CONF');
     expect(chip950.className).toContain('tpl-received');
     expect(chip950.textContent).toContain('✓');
   });
@@ -273,7 +278,7 @@ describe('3PL Inbound — event rendering', () => {
     expect(chip.getAttribute('style')).toContain(UNASSIGNED_COLOR);
   });
 
-  it('formats chip text as "[badge] PO# · supplier short · truck x/y" and never merges same-site same-day POs', async () => {
+  it('formats chip text as "[badge] PO# · supplier short" with no truck suffix, and never merges same-site same-day POs', async () => {
     tplResult = () =>
       Promise.resolve({
         items: [
@@ -288,8 +293,10 @@ describe('3PL Inbound — event rendering', () => {
     expect(chips).toHaveLength(2);
     const chip945 = $('[data-tplpo="945"]')!;
     const chip946 = $('[data-tplpo="946"]')!;
-    expect(chip945.textContent).toContain("ONT 945 · Tuffy's · 1/2");
-    expect(chip946.textContent).toContain("ONT 946 · Tuffy's · 2/2");
+    expect(chip945.textContent).toContain("ONT 945 · Tuffy's");
+    expect(chip946.textContent).toContain("ONT 946 · Tuffy's");
+    expect(chip945.textContent).not.toContain('/');
+    expect(chip946.textContent).not.toContain('/');
   });
 
   it('stacks same-day multi-site chips in the fixed TQL,ONT,FTW,EDG,GSN,BTH order', async () => {
@@ -315,22 +322,184 @@ describe('3PL Inbound — event rendering', () => {
   });
 });
 
-describe('3PL Inbound — event popup edits', () => {
-  it('Mark Confirmed writes only type/updatedBy/updatedAt and flips the toggle label', async () => {
+describe('3PL Inbound — event popup status control (spec §10a)', () => {
+  it('shows the 3-button control with Tentative pressed for a tentative PO', async () => {
     tplResult = () => Promise.resolve({ items: [rawRow({ po: '945', type: 'tentative' })], locations: DEFAULT_TPL_LOCATIONS });
     await boot();
     switchToTpl();
     click($('[data-tplpo="945"]')!);
     expect($('#tplEventOverlay')!.classList.contains('on')).toBe(true);
-    expect($('#tplEvToggleStatus')!.textContent).toBe('Mark Confirmed');
-    click($('#tplEvToggleStatus')!);
+    expect($('[data-tplstatus="tentative"]')!.classList.contains('on')).toBe(true);
+    expect($('[data-tplstatus="confirmed"]')!.classList.contains('on')).toBe(false);
+    expect($('[data-tplstatus="received"]')!.classList.contains('on')).toBe(false);
+  });
+
+  it('Tentative -> Confirmed writes only type/updatedBy/updatedAt via updateTplInboundType, never updateTplInboundReceived', async () => {
+    tplResult = () => Promise.resolve({ items: [rawRow({ po: '945', type: 'tentative' })], locations: DEFAULT_TPL_LOCATIONS });
+    await boot();
+    switchToTpl();
+    click($('[data-tplpo="945"]')!);
+    click($('[data-tplstatus="confirmed"]')!);
     expect(dbCalls.updateTplInboundType).toHaveBeenCalledTimes(1);
     const args = dbCalls.updateTplInboundType.mock.calls[0];
     expect(args[0]).toBe('945');
     expect(args[1]).toBe('confirmed');
-    expect($('#tplEvToggleStatus')!.textContent).toBe('Mark Tentative');
+    expect(dbCalls.updateTplInboundReceived).not.toHaveBeenCalled();
+    expect($('[data-tplstatus="confirmed"]')!.classList.contains('on')).toBe(true);
   });
 
+  it('-> Received writes exactly received_manual/received_manual_at via updateTplInboundReceived, never touches type', async () => {
+    tplResult = () => Promise.resolve({ items: [rawRow({ po: '945', type: 'confirmed' })], locations: DEFAULT_TPL_LOCATIONS });
+    await boot();
+    switchToTpl();
+    click($('[data-tplpo="945"]')!);
+    click($('[data-tplstatus="received"]')!);
+    expect(dbCalls.updateTplInboundReceived).toHaveBeenCalledTimes(1);
+    const args = dbCalls.updateTplInboundReceived.mock.calls[0];
+    expect(args[0]).toBe('945');
+    expect(args[1]).toBe(true);
+    expect(args[5]).toBeFalsy();
+    expect(dbCalls.updateTplInboundType).not.toHaveBeenCalled();
+    expect($('[data-tplstatus="received"]')!.classList.contains('on')).toBe(true);
+  });
+
+  it('Received -> Tentative writes received_manual=false plus type (since it differs from the stored type)', async () => {
+    tplResult = () => Promise.resolve({ items: [rawRow({ po: '945', type: 'confirmed', received: true })], locations: DEFAULT_TPL_LOCATIONS });
+    await boot();
+    switchToTpl();
+    click($('[data-tplpo="945"]')!);
+    expect($('[data-tplstatus="received"]')!.classList.contains('on')).toBe(true);
+    click($('[data-tplstatus="tentative"]')!);
+    expect(dbCalls.updateTplInboundReceived).toHaveBeenCalledTimes(1);
+    const args = dbCalls.updateTplInboundReceived.mock.calls[0];
+    expect(args[0]).toBe('945');
+    expect(args[1]).toBe(false);
+    expect(args[5]).toBe('tentative');
+    expect(dbCalls.updateTplInboundType).not.toHaveBeenCalled();
+  });
+
+  it('clicking the already-active status is a no-op (0 writes)', async () => {
+    tplResult = () => Promise.resolve({ items: [rawRow({ po: '945', type: 'tentative' })], locations: DEFAULT_TPL_LOCATIONS });
+    await boot();
+    switchToTpl();
+    click($('[data-tplpo="945"]')!);
+    click($('[data-tplstatus="tentative"]')!);
+    Object.values(dbCalls).forEach((fn) => expect(fn).not.toHaveBeenCalled());
+  });
+
+  it('shows the truck position parsed from the private note', async () => {
+    tplResult = () =>
+      Promise.resolve({
+        items: [rawRow({ po: '946', privateNote: 'NutriSource SFP stocking PO 1 of 6, Ontario, CA (truck 1 of 2). 1644 bags' })],
+        locations: DEFAULT_TPL_LOCATIONS,
+      });
+    await boot();
+    switchToTpl();
+    click($('[data-tplpo="946"]')!);
+    expect($('#tplEvTruck')!.textContent).toContain('Truck 1 of 2');
+  });
+});
+
+function dragAndDrop(source: Element, target: Element) {
+  const dragStart = new Event('dragstart', { bubbles: true, cancelable: true });
+  (dragStart as unknown as { dataTransfer: unknown }).dataTransfer = { effectAllowed: '', setData() {} };
+  source.dispatchEvent(dragStart);
+  const drop = new Event('drop', { bubbles: true, cancelable: true });
+  target.dispatchEvent(drop);
+  const dragEnd = new Event('dragend', { bubbles: true, cancelable: true });
+  source.dispatchEvent(dragEnd);
+}
+
+describe('3PL Inbound — drag a chip to reschedule (spec §10)', () => {
+  it('month view: dropping on another day writes exactly arrival_date/updated_by/updated_at', async () => {
+    tplResult = () =>
+      Promise.resolve({ items: [rawRow({ po: '945', arrivalDate: '2026-12-22' })], locations: DEFAULT_TPL_LOCATIONS });
+    await boot();
+    switchToTpl();
+    const chip = $('#tplCalMonth [data-tplpo="945"]')!;
+    const targetCell = $('#tplCalMonth [data-tpldate="2026-12-23"]')!;
+    dragAndDrop(chip, targetCell);
+    expect(dbCalls.updateTplInboundDate).toHaveBeenCalledTimes(1);
+    const [po, date, updatedBy, updatedAt] = dbCalls.updateTplInboundDate.mock.calls[0];
+    expect(po).toBe('945');
+    expect(date).toBe('2026-12-23');
+    expect(typeof updatedBy === 'string' || updatedBy === null).toBe(true);
+    expect(typeof updatedAt).toBe('string');
+    expect(dbCalls.updateTplInboundLocation).not.toHaveBeenCalled();
+    expect(dbCalls.updateTplInboundType).not.toHaveBeenCalled();
+    expect(dbCalls.updateTplInboundReceived).not.toHaveBeenCalled();
+    expect($('#tplCalMonth [data-tpldate="2026-12-23"] [data-tplpo="945"]')).toBeTruthy();
+  });
+
+  it('dropping on the same day makes 0 writes', async () => {
+    tplResult = () =>
+      Promise.resolve({ items: [rawRow({ po: '945', arrivalDate: '2026-12-22' })], locations: DEFAULT_TPL_LOCATIONS });
+    await boot();
+    switchToTpl();
+    const chip = $('#tplCalMonth [data-tplpo="945"]')!;
+    const sameCell = $('#tplCalMonth [data-tpldate="2026-12-22"]')!;
+    dragAndDrop(chip, sameCell);
+    Object.values(dbCalls).forEach((fn) => expect(fn).not.toHaveBeenCalled());
+  });
+
+  it("week view: dropping on a different location's lane changes only the date, never the location", async () => {
+    tplResult = () =>
+      Promise.resolve({
+        items: [rawRow({ po: '945', locationCode: 'ABONTARIO', arrivalDate: '2026-12-22' })],
+        locations: DEFAULT_TPL_LOCATIONS,
+      });
+    await boot();
+    switchToTpl();
+    click($('[data-tplview="week"]')!);
+    const chip = $('#tplCalWeek [data-tplpo="945"]')!;
+    // Same date (12/23), but under the TQL lane rather than ABONTARIO's own lane.
+    const tqlLaneRow = $$('#tplCalWeek .tpl-week-row')[1]; // row 0 is the day-label header; row 1 is TQL
+    const targetCell = Array.from(tqlLaneRow.querySelectorAll('[data-tpldate]')).find(
+      (c) => (c as HTMLElement).dataset.tpldate === '2026-12-23'
+    ) as HTMLElement;
+    expect(targetCell).toBeTruthy();
+    dragAndDrop(chip, targetCell);
+    expect(dbCalls.updateTplInboundDate).toHaveBeenCalledTimes(1);
+    expect(dbCalls.updateTplInboundDate.mock.calls[0][1]).toBe('2026-12-23');
+    expect(dbCalls.updateTplInboundLocation).not.toHaveBeenCalled();
+    // The chip is still rendered under its original (ABONTARIO) lane, just on the new date.
+    const ontLaneRow = $$('#tplCalWeek .tpl-week-row').find((r) => r.textContent?.includes('ONT'))!;
+    expect(ontLaneRow.querySelector('[data-tplpo="945"]')).toBeTruthy();
+  });
+
+  it('shows a Moved toast with Undo, and Undo writes the old date back (date-only)', async () => {
+    tplResult = () =>
+      Promise.resolve({ items: [rawRow({ po: '945', arrivalDate: '2026-12-22' })], locations: DEFAULT_TPL_LOCATIONS });
+    await boot();
+    switchToTpl();
+    const chip = $('#tplCalMonth [data-tplpo="945"]')!;
+    const targetCell = $('#tplCalMonth [data-tpldate="2026-12-23"]')!;
+    dragAndDrop(chip, targetCell);
+    expect($('#dbToast')!.style.display).not.toBe('none');
+    expect($('#dbToast')!.textContent).toContain('Moved PO 945 to Wed 12/23');
+    expect($('#dbToast')!.textContent).toContain('Undo');
+    const undoBtn = $('#dbToast button')!;
+    click(undoBtn);
+    expect(dbCalls.updateTplInboundDate).toHaveBeenCalledTimes(2);
+    const [po, date] = dbCalls.updateTplInboundDate.mock.calls[1];
+    expect(po).toBe('945');
+    expect(date).toBe('2026-12-22');
+    expect($('#tplCalMonth [data-tpldate="2026-12-22"] [data-tplpo="945"]')).toBeTruthy();
+  });
+
+  it('dragging a chip does not also open the popup', async () => {
+    tplResult = () =>
+      Promise.resolve({ items: [rawRow({ po: '945', arrivalDate: '2026-12-22' })], locations: DEFAULT_TPL_LOCATIONS });
+    await boot();
+    switchToTpl();
+    const chip = $('#tplCalMonth [data-tplpo="945"]')!;
+    const targetCell = $('#tplCalMonth [data-tpldate="2026-12-23"]')!;
+    dragAndDrop(chip, targetCell);
+    expect($('#tplEventOverlay')!.classList.contains('on')).toBe(false);
+  });
+});
+
+describe('3PL Inbound — event popup edits', () => {
   it('filling pickup ref / pallets by hand and saving writes only the manual fields touched', async () => {
     tplResult = () => Promise.resolve({ items: [rawRow({ po: '945' })], locations: DEFAULT_TPL_LOCATIONS });
     await boot();

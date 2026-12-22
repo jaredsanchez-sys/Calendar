@@ -215,6 +215,11 @@ export const PROTOTYPE_BODY_HTML = `
           </div>
         </div>
         <div id="tplLegend" class="tpl-legend"></div>
+        <div class="tpl-status-key" id="tplStatusKey">
+          <span class="tpl-chip tpl-tentative tpl-key-sample"><span class="tpl-chip-marker">TENT</span><span class="tpl-chip-text">Tentative</span></span>
+          <span class="tpl-chip tpl-confirmed tpl-key-sample"><span class="tpl-chip-marker">▼ CONF</span><span class="tpl-chip-text">Confirmed</span></span>
+          <span class="tpl-chip tpl-received tpl-key-sample"><span class="tpl-chip-marker">✓</span><span class="tpl-chip-text">Received</span></span>
+        </div>
         <div id="tplEmpty" class="note" style="display:none">No 3PL Inbound POs in scope right now.</div>
         <div class="grid7" id="tplDow"></div>
         <div class="grid7" id="tplCalMonth" style="margin-top:6px"></div>
@@ -233,13 +238,15 @@ export const PROTOTYPE_BODY_HTML = `
     <div class="field"><label>Arrival date</label><input type="date" id="tplEvDate"></div>
     <div class="field"><label>Location</label><select id="tplEvLocation"></select></div>
     <div class="field"><label>Status</label>
-      <div style="display:flex;gap:10px;align-items:center">
-        <span id="tplEvStatusBadge"></span>
-        <button class="act" id="tplEvToggleStatus"></button>
+      <div class="tpl-status-control" id="tplEvStatusControl">
+        <button type="button" class="act" data-tplstatus="tentative">Tentative</button>
+        <button type="button" class="act" data-tplstatus="confirmed">Confirmed</button>
+        <button type="button" class="act" data-tplstatus="received">Received</button>
       </div>
     </div>
     <div class="field"><label>Note</label><input id="tplEvNote" placeholder="optional"></div>
     <div class="field"><label>Private note <span style="color:var(--txt3)">(from the sheet, read-only)</span></label><div class="note" id="tplEvPrivateNote" style="margin-top:0">—</div></div>
+    <div class="note" id="tplEvTruck" style="display:none;margin-top:-6px"></div>
     <div class="field"><label>Pickup ref <span style="color:var(--txt3)">(optional)</span></label><input id="tplEvPickupRef" placeholder="optional"></div>
     <div class="field"><label>Pallets / Weight (lb) <span style="color:var(--txt3)">(optional)</span></label>
       <div class="hrs3" style="grid-template-columns:1fr 1fr"><input id="tplEvPallets" type="number" placeholder="Pallets"><input id="tplEvWeight" type="number" placeholder="Weight lb"></div>
