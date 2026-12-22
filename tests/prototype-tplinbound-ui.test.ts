@@ -423,7 +423,7 @@ describe('3PL Inbound — drag a chip to reschedule (spec §10)', () => {
     const [po, date, updatedBy, updatedAt] = dbCalls.updateTplInboundDate.mock.calls[0];
     expect(po).toBe('945');
     expect(date).toBe('2026-12-23');
-    expect(typeof updatedBy === 'string' || updatedBy === null).toBe(true);
+    expect(updatedBy).toBe('Calendar'); // no editor name set → stamped 'Calendar', never null
     expect(typeof updatedAt).toBe('string');
     expect(dbCalls.updateTplInboundLocation).not.toHaveBeenCalled();
     expect(dbCalls.updateTplInboundType).not.toHaveBeenCalled();
