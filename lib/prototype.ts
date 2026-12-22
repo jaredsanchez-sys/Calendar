@@ -129,6 +129,7 @@ let lhBlackouts=[];
 let lhAvailable=false;      // false until loadLineHours() confirms the tables exist
 let lhMonthRef=null;        // {year,month} shown on the Line Hours calendar; null = this month
 let lhEditingAs='';         // not persisted — just stamps updatedBy on this browser's edits
+function tplEditor(){return lhEditingAs||'Calendar';} // 3PL edits: same stamp rule as Line Hours drags
 let lhFocusId=null;         // id of the shipment focused on the calendar (null = none); keyed by item id so it survives re-renders
 // True once we've seen evidence supabase/08_po_status.sql hasn't been run yet (a loaded row
 // lacking the po_status key, or a save that had to retry without it) — disables the Arrival
@@ -2857,15 +2858,15 @@ function tplSetStatus(newStatus){
   const now=getNow().toISOString();
   if(newStatus==='received'){
     it.receivedManual=true; it.receivedManualAt=now; it.updatedAt=now;
-    void db.updateTplInboundReceived(it.po,true,now,null,now).catch(()=>{});
+    void db.updateTplInboundReceived(it.po,true,now,tplEditor(),now).catch(()=>{});
   }else if(current==='received'){
     const typeChanged=it.type!==newStatus;
     it.receivedManual=false; it.receivedManualAt=now; it.updatedAt=now;
     if(typeChanged)it.type=newStatus;
-    void db.updateTplInboundReceived(it.po,false,now,null,now,typeChanged?newStatus:undefined).catch(()=>{});
+    void db.updateTplInboundReceived(it.po,false,now,tplEditor(),now,typeChanged?newStatus:undefined).catch(()=>{});
   }else{
     it.type=newStatus; it.updatedAt=now;
-    void db.updateTplInboundType(it.po,newStatus,null,now).catch(()=>{});
+    void db.updateTplInboundType(it.po,newStatus,tplEditor(),now).catch(()=>{});
   }
   tplRenderStatusControl(it);
   renderTplCalendar();
@@ -2891,12 +2892,12 @@ function tplMoveItem(po,newDate){
   if(oldDate===newDate)return;
   const now=getNow().toISOString();
   it.arrivalDate=newDate; it.updatedAt=now;
-  void db.updateTplInboundDate(po,newDate,null,now).catch(()=>{});
+  void db.updateTplInboundDate(po,newDate,tplEditor(),now).catch(()=>{});
   renderTplCalendar();
   showToast(`Moved PO ${po} to ${tplFmtDayLabel(newDate)}`,{onUndo:()=>{
     const now2=getNow().toISOString();
     it.arrivalDate=oldDate; it.updatedAt=now2;
-    void db.updateTplInboundDate(po,oldDate,null,now2).catch(()=>{});
+    void db.updateTplInboundDate(po,oldDate,tplEditor(),now2).catch(()=>{});
     renderTplCalendar();
   }});
 }
@@ -2984,15 +2985,15 @@ $('#tplEvSave')?.addEventListener('click',()=>{
 
   if(newDate!==it.arrivalDate){
     it.arrivalDate=newDate; it.updatedAt=now;
-    void db.updateTplInboundDate(it.po,newDate,null,now).catch(()=>{});
+    void db.updateTplInboundDate(it.po,newDate,tplEditor(),now).catch(()=>{});
   }
   if(newLoc!==it.locationCode){
     it.locationCode=newLoc; it.updatedAt=now;
-    void db.updateTplInboundLocation(it.po,newLoc,null,now).catch(()=>{});
+    void db.updateTplInboundLocation(it.po,newLoc,tplEditor(),now).catch(()=>{});
   }
   if(newNote!==it.note){
     it.note=newNote; it.updatedAt=now;
-    void db.updateTplInboundNote(it.po,newNote,null,now).catch(()=>{});
+    void db.updateTplInboundNote(it.po,newNote,tplEditor(),now).catch(()=>{});
   }
   const manual={};
   if(newPickupRef!==it.pickupRef)manual.pickupRef=newPickupRef;
@@ -3005,7 +3006,7 @@ $('#tplEvSave')?.addEventListener('click',()=>{
     if('weightLb' in manual)it.weightLb=manual.weightLb;
     if('palletDims' in manual)it.palletDims=manual.palletDims;
     it.updatedAt=now;
-    void db.updateTplInboundManual(it.po,manual,null,now).catch(()=>{});
+    void db.updateTplInboundManual(it.po,manual,tplEditor(),now).catch(()=>{});
   }
   tplCloseEvent();
   renderTplCalendar();

@@ -224,7 +224,7 @@ export const PROTOTYPE_BODY_HTML = `
         <div class="grid7" id="tplDow"></div>
         <div class="grid7" id="tplCalMonth" style="margin-top:6px"></div>
         <div id="tplCalWeek" class="tpl-week" style="margin-top:6px;display:none"></div>
-        <p class="note">Click a PO to see its full details, confirm pickup, or fill in pickup ref / pallets / weight by hand. Click a legend name to show or hide that location on the calendar; use ✎ to rename or recolor it.</p>
+        <p class="note">Click a PO to see its full details, set Tentative / Confirmed / Received, or fill in pickup ref / pallets / weight by hand. Click a legend name to show or hide that location on the calendar; use ✎ to rename or recolor it. Drag a PO to a new date to reschedule it.</p>
       </div>
     </div>
   </div>
