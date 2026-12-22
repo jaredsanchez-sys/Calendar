@@ -15,6 +15,8 @@ import {
   noteTruck,
   chipText,
   mergeFeedRow,
+  tplItemMatchesSearch,
+  searchResultLabel,
   DEFAULT_TPL_LOCATIONS,
   UNASSIGNED_COLOR,
   type StoredTplRow,
@@ -326,5 +328,62 @@ describe('mergeFeedRow — app-edit hold on arrival_date/location_code; feed nev
     const patch = mergeFeedRow(existing, { ...baseFeed, received: true, receivedDate: '2026-12-29' });
     expect('receivedManual' in patch).toBe(false);
     expect('receivedManualAt' in patch).toBe(false);
+  });
+});
+
+describe('tplItemMatchesSearch (TASK.md: 3PL Inbound search box)', () => {
+  const locations = DEFAULT_TPL_LOCATIONS;
+  const item945 = { po: '945', supplier: "Tuffy's", locationCode: 'ABONTARIO', privateNote: 'Ontario, CA (truck 1 of 2)' };
+
+  it('an empty query matches everything', () => {
+    expect(tplItemMatchesSearch(item945, locations, '')).toBe(true);
+    expect(tplItemMatchesSearch(item945, locations, '   ')).toBe(true);
+    expect(tplItemMatchesSearch({ po: '1' }, locations, '')).toBe(true);
+  });
+
+  it('partial PO match: "94" matches 941 through 946', () => {
+    expect(tplItemMatchesSearch({ po: '941' }, locations, '94')).toBe(true);
+    expect(tplItemMatchesSearch({ po: '946' }, locations, '94')).toBe(true);
+    expect(tplItemMatchesSearch({ po: '123' }, locations, '94')).toBe(false);
+  });
+
+  it('a leading "PO" or "#" in the query is ignored for the PO match', () => {
+    expect(tplItemMatchesSearch({ po: '945' }, locations, 'PO 945')).toBe(true);
+    expect(tplItemMatchesSearch({ po: '945' }, locations, 'po945')).toBe(true);
+    expect(tplItemMatchesSearch({ po: '945' }, locations, '#945')).toBe(true);
+    expect(tplItemMatchesSearch({ po: '945' }, locations, '#94')).toBe(true);
+  });
+
+  it('matches supplier, case-insensitively', () => {
+    expect(tplItemMatchesSearch(item945, locations, "tuffy")).toBe(true);
+    expect(tplItemMatchesSearch(item945, locations, "TUFFY'S")).toBe(true);
+    expect(tplItemMatchesSearch(item945, locations, 'nutrisource')).toBe(false);
+  });
+
+  it('matches location code, badge, and name', () => {
+    expect(tplItemMatchesSearch(item945, locations, 'ABONTARIO')).toBe(true);
+    expect(tplItemMatchesSearch(item945, locations, 'ont')).toBe(true);
+    expect(tplItemMatchesSearch(item945, locations, 'ontario')).toBe(true);
+    expect(tplItemMatchesSearch(item945, locations, 'fort worth')).toBe(false);
+  });
+
+  it('matches the private note, including truck text', () => {
+    expect(tplItemMatchesSearch(item945, locations, 'truck 1 of 2')).toBe(true);
+    expect(tplItemMatchesSearch(item945, locations, 'ONTARIO, CA')).toBe(true);
+  });
+
+  it('is case-insensitive across every field', () => {
+    expect(tplItemMatchesSearch(item945, locations, 'TuFfY')).toBe(true);
+    expect(tplItemMatchesSearch(item945, locations, 'AbOnTaRiO')).toBe(true);
+  });
+
+  it('does not match an unrelated query', () => {
+    expect(tplItemMatchesSearch(item945, locations, 'xyz')).toBe(false);
+  });
+});
+
+describe('searchResultLabel', () => {
+  it('formats "PO # · supplier · badge · day"', () => {
+    expect(searchResultLabel({ po: '945', supplier: "Tuffy's" }, 'ONT', 'Tue 12/29')).toBe("PO 945 · Tuffy's · ONT · Tue 12/29");
   });
 });

@@ -151,6 +151,8 @@ let tplView='month';       // 'month' | 'week'
 let tplHiddenLocations=new Set();  // legend click toggles a code in/out — view filter only, never persisted
 let tplEditingPo=null;
 let tplEditingLegendCode=null;
+// Free-text search (TASK.md): view-only filter, never persisted — a reload always starts empty.
+let tplFilter={q:''};
 // ===== Duplicate-PO flag (TASK.md: a PO shouldn't be on both the ARC calendar and 3PL Inbound) =====
 // Pure matching lives in lib/dupo.ts; recomputed from the live `events`/`tplItems` arrays on every
 // renderAll() so the flag disappears the moment either side is fixed — no persisted state, no writes.
@@ -2815,6 +2817,7 @@ function tplDayChipsHtml(ds,onlyLocCode){
   dayItems=onlyLocCode
     ?dayItems.filter(it=>it.locationCode===onlyLocCode)
     :dayItems.filter(it=>TPL.isLocationVisible(it.locationCode,tplHiddenLocations));
+  if(tplFilter.q)dayItems=dayItems.filter(it=>TPL.tplItemMatchesSearch(it,tplLocations,tplFilter.q));
   dayItems=dayItems.slice().sort((a,b)=>
     TPL.stackIndex(a.locationCode,tplLocations)-TPL.stackIndex(b.locationCode,tplLocations)
     ||a.po.localeCompare(b.po,undefined,{numeric:true})
@@ -2863,7 +2866,77 @@ function renderTplCalendar(){
     weekEl.innerHTML=html;
   }
   const emptyEl=$('#tplEmpty'); if(emptyEl)emptyEl.style.display=tplItems.length?'none':'';
+  renderTplSearchResults();
 }
+// ===== Search box (TASK.md: find a PO by number/supplier/location/note) =====
+// Shares TPL.tplItemMatchesSearch with the chip filter above it, so the results list and the
+// chips that stay visible on the grid are always answering the exact same question.
+function tplSearchMatches(){
+  return tplItems.filter(it=>TPL.tplItemMatchesSearch(it,tplLocations,tplFilter.q));
+}
+function tplFindChipEl(po){
+  const scope=tplView==='month'?'#tplCalMonth':'#tplCalWeek';
+  return [...$$(scope+' .tpl-chip[data-tplpo]')].find(c=>c.dataset.tplpo===po)||null;
+}
+function renderTplSearchResults(){
+  const el=$('#tplSearchResults'); if(!el)return;
+  const q=tplFilter.q;
+  if(!q){el.style.display='none';el.innerHTML='';return;}
+  el.style.display='';
+  const matches=tplSearchMatches().slice().sort((a,b)=>(a.arrivalDate||'').localeCompare(b.arrivalDate||''));
+  const rows=matches.slice(0,50);
+  if(!rows.length){
+    el.innerHTML=`<div class="tpl-search-empty">No 3PL POs match '${escH(q)}'</div>`;
+    return;
+  }
+  el.innerHTML=rows.map(it=>{
+    const style=TPL.locationStyle(it.locationCode,tplLocations);
+    const status=TPL.displayStatus(it);
+    const tag=TPL.statusTag(status);
+    const hidden=!TPL.isLocationVisible(it.locationCode,tplHiddenLocations);
+    const dayLbl=it.arrivalDate?tplFmtDayLabel(it.arrivalDate):'No date';
+    const label=TPL.searchResultLabel(it,style.badge,dayLbl);
+    const hint=hidden?' <span class="tpl-search-hint">(location hidden)</span>':'';
+    return `<button type="button" class="tpl-search-row${hidden?' tpl-search-row-hidden':''}" data-tplsearch-po="${escH(it.po)}" title="${escH(label)}">`
+      +`<span class="tpl-chip-marker">${escH(tag)}</span> <span>${escH(label)}</span>${hint}</button>`;
+  }).join('');
+}
+function tplSyncSearchClearBtn(){
+  const btn=$('#tplSearchClear'); if(btn)btn.style.display=tplFilter.q?'':'none';
+}
+function tplClearSearch(){
+  tplFilter.q='';
+  const input=$('#tplSearch'); if(input)input.value='';
+  tplSyncSearchClearBtn();
+  renderTplCalendar();
+}
+function tplJumpToResult(po){
+  const it=tplItems.find(i=>i.po===po); if(!it)return;
+  if(it.arrivalDate){
+    const[y,m,d]=it.arrivalDate.split('-').map(Number);
+    tplRef=new Date(y,m-1,d);
+  }
+  renderTplCalendar();
+  const chip=tplFindChipEl(po);
+  if(chip){
+    chip.classList.add('tpl-chip-flash');
+    setTimeout(()=>{chip.classList.remove('tpl-chip-flash');},1600);
+  }
+  openTplEvent(po);
+}
+$('#tplSearch')?.addEventListener('input',e=>{
+  tplFilter.q=e.target.value.trim();
+  tplSyncSearchClearBtn();
+  renderTplCalendar();
+});
+$('#tplSearch')?.addEventListener('keydown',e=>{
+  if(e.key==='Escape')tplClearSearch();
+});
+$('#tplSearchClear')?.addEventListener('click',tplClearSearch);
+$('#tplSearchResults')?.addEventListener('click',e=>{
+  const row=e.target.closest('[data-tplsearch-po]'); if(!row)return;
+  tplJumpToResult(row.dataset.tplsearchPo);
+});
 function tplShiftPeriod(dir){
   if(tplView==='month')tplRef=new Date(tplRef.getFullYear(),tplRef.getMonth()+dir,1);
   else{const d=new Date(tplRef);d.setDate(d.getDate()+dir*7);tplRef=d;}
