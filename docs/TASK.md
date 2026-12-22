@@ -1,56 +1,75 @@
-# TASK: 3PL Inbound v1.3 — manual Received, drag to reschedule, cleaner chips
+# TASK — Flag a PO that's on both the ARC calendar and 3PL Inbound
 
-You're on `feature/tpl-v13`, cut from main 13d9de5. When done: commit (include docs/3PL_INBOUND_SPEC.md), push, open a PR with `gh pr create`. Do NOT merge. Do NOT push to main.
+Branch: `feature/tpl-dup-po`, which is already checked out off main. Open a PR only. Do not merge.
+Use npm (package-lock.json). Never add a pnpm-lock.yaml.
 
-**Spec: `docs/3PL_INBOUND_SPEC.md` §10 (v1.3). Read it first; it wins wherever this file differs.** Existing code: lib/tplinbound.ts, lib/db.ts (tpl functions), lib/prototype.ts + lib/prototype-body.ts (3PL tab), app/globals.css (.tpl-*), supabase/12_tpl_inbound.sql, docs/TPL_INBOUND_FEED.md.
+## Why
+A PO arrives at ARC (it's on the main calendar as an inbound event) OR at a 3PL (it's in `tpl_inbound`), never both.
+When it shows up in both places, someone put it in the wrong location. Jared wants the app to flag it so a person can fix it.
 
-## Build
-1. **Migration `supabase/14_tpl_received_manual.sql`** (idempotent, style of 12/13):
-   - `alter table tpl_inbound add column if not exists received_manual boolean` (nullable, no default)
-   - `alter table tpl_inbound add column if not exists received_manual_at timestamptz`
-   - `notify pgrst, 'reload schema'`. Touch nothing else.
-2. **Logic (lib/tplinbound.ts):**
-   - `displayReceived(item) = item.receivedManual ?? item.received`.
-   - The status is 'received' if displayReceived, else the type.
-   - `chipText` becomes "[badge] PO# · supplier" with no truck suffix. Keep `noteTruck` for the popup.
-   - The feed merge must never touch `received_manual`. Update docs/TPL_INBOUND_FEED.md to say so; the contract is otherwise unchanged.
-3. **Data layer (lib/db.ts), targeted writes only, `.update({...}).eq('po', po)`:**
-   - Received: `{received_manual: true, received_manual_at, updated_by, updated_at}`.
-   - Moving off Received: `{received_manual: false, received_manual_at, updated_by, updated_at}`, plus `type` only when it changes.
-   - Drag: `{arrival_date, updated_by, updated_at}` only.
-   - Load `received_manual` and `received_manual_at`. If the columns are missing (migration not yet run), treat them as null without erroring.
-4. **UI:**
-   - The popup gets a 3-button status control: Tentative / Confirmed / Received. It replaces the Mark Confirmed/Tentative toggle; keep the manual ref/pallets/weight/dims fields. The popup also shows the truck text from the note.
-   - Drag chips (HTML5 drag events) in month and week view.
-     - A drop on a different day writes only the date. In week view, a different lane changes the date only, never the location.
-     - A same-day drop makes 0 writes.
-     - After a move, show a toast "Moved PO 945 to Tue 12/30 · Undo". Undo writes the old date back, again `{arrival_date}` only.
-   - Chip styles per §10d:
-     - Tentative: dashed location-color border, transparent, muted italic, "TENT".
-     - Confirmed: solid location color, bold white, ▼, "CONF".
-     - Received: grey, strikethrough, ✓.
-   - Add a status key (the 3 styles) to the legend.
-   - Clicking a chip still opens the popup. Dragging must not also open it.
-   - **Zero writes on load.**
+## Live data today (read-only check, 12/22): 3 real duplicates
+These should all be flagged:
+- PO 945: calendar 12/29 inbound "Tuffy's 945 8am", and 3PL ABONTARIO 12/29.
+- PO 941: calendar 1/4 inbound "Tuffy's 941 8 am", and 3PL ABFTWORTH 12/29.
+- PO 946: calendar 1/4 ib_tent "Tuffy,s 946" (note the comma typo), and 3PL ABONTARIO 12/29.
 
-## Verify
-- `pnpm test` must pass (currently 380). Add tests for:
-  - the coalesce logic (null/true/false manual over each feed value)
-  - status-control payloads, asserting exact keys
-  - drag payload exact keys `{arrival_date, updated_by, updated_at}`, plus a same-day drop making 0 writes
-  - Undo payload
-  - new chip text (no " · 1/2"; TENT/CONF/✓ labels)
-  - the feed never writes received_manual
-  - missing columns tolerated
-  - 0 writes on load
-- `pnpm build`. The repo uses npm (package-lock.json); do NOT add pnpm-lock.yaml.
-- Playwright in Chrome (channel 'chrome') on local dev with stubbed data, all writes intercepted:
-  - drag a chip to another day in month view and in week view, and check the payloads
-  - same-day drop makes 0 writes
-  - Undo
-  - all three statuses via the popup
-  - screenshot the three chip styles plus the legend key to `docs/screenshots/tpl-v13/`
-- PR body: summary, test count, screenshot list.
+No other calendar event matches any tpl_inbound PO.
 
-## Boundaries
-- Desktop only. No secrets or .env. Don't touch other tabs, Line Hours, or existing migrations.
+## Rules (pure logic in a new `lib/dupo.ts`, unit-tested)
+- `findDuplicatePos(events, tplItems)` returns one entry per duplicated PO number: `{ po, events: [...], tplItems: [...] }`.
+- **Calendar side:** only events with type `inbound` or `ib_tent`.
+  - Get the PO numbers from BOTH `po` and `ship` using the existing `extractPoNumbers` in lib/poconfirm.ts. It strips times like "8am".
+  - Match on the PO **number only**, ignoring brand, because Neato PO numbers are unique across brands and "Tuffy,s" has to still match.
+- **3PL side:** match on the tpl_inbound `po`, normalized to digits.
+  - Skip rows that display as received (use the existing displayReceived/coalesce). A finished delivery isn't worth flagging.
+- **Ranges:** if a calendar title covers a numeric range (e.g. "SF 883-901"), every number in it counts, the same way extractPoNumbers already expands it.
+- **Dates:** a different date on each side is still a duplicate. The PO number is what matters, not the day.
+
+## UI (display only)
+1. **Both chips get a ⚠ badge**, on the calendar event and the 3PL chip, in month and week views.
+   - Its tooltip reads: "PO 945 is also on <the other place, with date/location> — one of these is in the wrong location."
+   - Use a red/amber outline that is readable on the dark theme.
+2. **A banner at the top of the 3PL Inbound tab AND the main calendar view**, only when duplicates exist.
+   - Text: "⚠ 3 POs are on both the ARC calendar and 3PL Inbound: 945, 941, 946. Each should be in only one place."
+   - Each PO in the banner is clickable and jumps to/opens that PO's 3PL popup.
+3. **The 3PL popup** for a duplicated PO shows a warning line naming the matching calendar event(s): date + title.
+4. **Live updates:** the flag disappears as soon as the duplicate is fixed, e.g. after an event is deleted/edited or the 3PL row is dragged or marked received. Recompute on each render from current state. No reload needed.
+
+## Hard rules
+- **Zero database writes from this feature.** No new tables, no migration, and no change to any write payload. It only reads data already loaded.
+- **0 writes on page load** still holds.
+- Don't change existing chip text, the status styles, or the legend, except for adding the ⚠ badge.
+
+## Tests (vitest)
+- Unit tests for findDuplicatePos:
+  - The 3 live cases above, including the "Tuffy,s 946" comma typo and a time-in-title case.
+  - Only `po` is set; only `ship` is set.
+  - Brand mismatch still matches.
+  - A received tpl row is skipped.
+  - Non-inbound event types (e.g. outbound) are ignored.
+  - A range title matches.
+  - No duplicates gives an empty result.
+- UI tests:
+  - The banner appears with the right count and POs.
+  - The ⚠ badge is on both chips.
+  - The popup warning line appears.
+  - The banner is gone when there are no duplicates.
+  - Rendering makes no db write calls.
+
+## Real-browser check (required)
+- Extend or copy scripts/verify-tplinbound-v13.mjs: run against a local build with fixture data matching the 3 live cases.
+- Take screenshots to docs/screenshots/tpl-dup-po/:
+  - the banner on the 3PL tab
+  - the banner on the calendar
+  - a flagged 3PL chip
+  - a flagged calendar event
+  - the popup warning
+  - the dark theme
+- Confirm 0 write requests in the network log.
+
+## Done
+- `npm ci && npx vitest run && npm run build` all pass.
+- Commit and push the branch.
+- Open a PR against main titled "Flag POs that are on both the ARC calendar and 3PL Inbound".
+- End the PR body with: 🤖 Generated with [Claude Code](https://claude.com/claude-code)
+- Commit messages end with: Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

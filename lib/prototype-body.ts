@@ -45,6 +45,7 @@ export const PROTOTYPE_BODY_HTML = `
 
   <!-- CALENDAR -->
   <div class="panel on" id="panel-cal">
+    <div id="calDupBanner" class="dup-po-banner" style="display:none"></div>
     <div class="card">
       <div class="cal-head">
         <div class="cal-nav">
@@ -196,6 +197,7 @@ export const PROTOTYPE_BODY_HTML = `
 
   <!-- 3PL INBOUND -->
   <div class="panel" id="panel-tpl">
+    <div id="tplDupBanner" class="dup-po-banner" style="display:none"></div>
     <div id="tplMissing" style="display:none" class="card">
       <h2>3PL Inbound isn't set up yet</h2>
       <p class="note" style="margin-top:0">This tab needs two new database tables that don't exist yet: waiting for database update (12) — deploys automatically on merge. Reload this page once it's applied. Nothing else on this page is affected.</p>
@@ -235,6 +237,7 @@ export const PROTOTYPE_BODY_HTML = `
   <div class="modal">
     <h3 id="tplEvTitle">PO</h3>
     <div class="note" id="tplEvSupplier" style="margin-top:-6px"></div>
+    <div class="dup-po-warning" id="tplEvDupWarning" style="display:none"></div>
     <div class="field"><label>Arrival date</label><input type="date" id="tplEvDate"></div>
     <div class="field"><label>Location</label><select id="tplEvLocation"></select></div>
     <div class="field"><label>Status</label>
