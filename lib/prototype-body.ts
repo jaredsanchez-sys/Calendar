@@ -216,6 +216,13 @@ export const PROTOTYPE_BODY_HTML = `
             <button data-tplview="week">Week</button>
           </div>
         </div>
+        <div id="tplSearchBar" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0 2px">
+          <div style="position:relative;display:inline-block">
+            <input id="tplSearch" placeholder="Search PO#, supplier, location…" style="font-size:11.5px;padding:5px 26px 5px 9px;width:200px">
+            <button type="button" class="icon" id="tplSearchClear" title="Clear search" style="display:none;position:absolute;right:1px;top:50%;transform:translateY(-50%);padding:3px 7px">✕</button>
+          </div>
+        </div>
+        <div id="tplSearchResults" class="tpl-search-results" style="display:none"></div>
         <div id="tplLegend" class="tpl-legend"></div>
         <div class="tpl-status-key" id="tplStatusKey">
           <span class="tpl-chip tpl-tentative tpl-key-sample"><span class="tpl-chip-marker">TENT</span><span class="tpl-chip-text">Tentative</span></span>

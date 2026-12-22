@@ -210,6 +210,62 @@ export function chipText(item: { po: string; supplier: string | null | undefined
   return `${badge} ${item.po} · ${supplierShort(item.supplier)}`;
 }
 
+// ----- Search (TASK.md: 3PL Inbound search box) ----------------------------------------------
+//
+// One pure matcher backs both the calendar-chip filter and the results list below it — same
+// text in, same answer, whether it's deciding to hide a chip or to list it. Case-insensitive
+// throughout; an empty query always matches.
+
+export interface TplSearchItem {
+  po: string;
+  supplier?: string | null;
+  locationCode?: string | null;
+  privateNote?: string | null;
+}
+
+function searchText(s: string | null | undefined): string {
+  return (s || '').toLowerCase();
+}
+
+// "PO 945" / "#945" / "po945" all search the PO number as "945" — strip a leading po/# marker
+// (and any space between it and the digits) before the partial-match check.
+function stripPoPrefix(q: string): string {
+  return q.replace(/^\s*(?:po\s*|#\s*)/i, '').trim();
+}
+
+/**
+ * Whether one 3PL row matches a free-text query: PO number (partial match, a leading "PO"/"#"
+ * ignored), supplier, location code/badge/name, or private note (including truck text).
+ */
+export function tplItemMatchesSearch(
+  item: TplSearchItem,
+  locations: readonly TplLocation[],
+  query: string
+): boolean {
+  const q = searchText(query).trim();
+  if (!q) return true;
+  const poQuery = stripPoPrefix(q);
+  if (poQuery && searchText(item.po).includes(poQuery)) return true;
+  if (searchText(item.supplier).includes(q)) return true;
+  const loc = item.locationCode ? locations.find((l) => l.code === item.locationCode) : undefined;
+  if (loc && (searchText(loc.code).includes(q) || searchText(loc.badge).includes(q) || searchText(loc.name).includes(q))) return true;
+  if (!loc && item.locationCode && searchText(item.locationCode).includes(q)) return true;
+  if (searchText(item.privateNote).includes(q)) return true;
+  return false;
+}
+
+/**
+ * "PO 945 · Tuffy's · ONT · Tue 12/29" — the results-list row label. The caller supplies the
+ * already-formatted day label since this file has no date-formatting helper of its own.
+ */
+export function searchResultLabel(
+  item: { po: string; supplier: string | null | undefined },
+  locationBadge: string,
+  dayLabel: string
+): string {
+  return `PO ${item.po} · ${supplierShort(item.supplier)} · ${locationBadge} · ${dayLabel}`;
+}
+
 // ----- Feed merge / app-edit hold (TASK.md step 2, spec §6) -------------------------------
 //
 // The feed (main's arcops-sheet-sync, outside this repo) always creates or keeps Tentative and
