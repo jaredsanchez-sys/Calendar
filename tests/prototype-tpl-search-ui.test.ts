@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { PROTOTYPE_BODY_HTML } from '../lib/prototype-body';
 import { DEFAULT_TPL_LOCATIONS } from '../lib/tplinbound';
 
@@ -107,7 +109,24 @@ vi.mock('../lib/db', () => ({
   },
 }));
 
+// Each boot() re-imports lib/prototype.ts fresh (vi.resetModules()), and the fresh module
+// re-runs its top-level document.addEventListener(...) calls. document.body is reset every
+// test via innerHTML, but `document` itself is not torn down between tests in this file, so
+// those listeners would otherwise pile up across boots and all fire on one real keypress.
+// Track every listener boot() adds and strip them before the next boot so each test gets
+// exactly the one real set, matching a real page load.
+const trackedListeners: Array<[string, EventListenerOrEventListenerObject, boolean | AddEventListenerOptions | undefined]> = [];
+const originalAddEventListener = document.addEventListener.bind(document);
+document.addEventListener = ((type: string, fn: EventListenerOrEventListenerObject, opts?: boolean | AddEventListenerOptions) => {
+  trackedListeners.push([type, fn, opts]);
+  return originalAddEventListener(type, fn, opts);
+}) as typeof document.addEventListener;
+
 async function boot() {
+  while (trackedListeners.length) {
+    const [type, fn, opts] = trackedListeners.pop()!;
+    document.removeEventListener(type, fn, opts);
+  }
   document.body.innerHTML = PROTOTYPE_BODY_HTML;
   vi.resetModules();
   const { initApp } = await import('../lib/prototype');
@@ -371,5 +390,86 @@ describe('3PL Inbound search box — zero writes', () => {
     type(input, '945');
     type(input, '');
     Object.values(dbCalls).forEach((fn) => expect(fn).not.toHaveBeenCalled());
+  });
+});
+
+describe('3PL Inbound search box — results list floats, doesn\'t push the grid', () => {
+  it('is styled as a floating dropdown (position:absolute) in app/globals.css', () => {
+    const css = readFileSync(join(process.cwd(), 'app/globals.css'), 'utf8');
+    const rule = css.match(/\.tpl-search-results\{[^}]*\}/)?.[0] || '';
+    expect(rule).toContain('position:absolute');
+  });
+
+  it('is anchored under the search box (a child of its positioned wrapper), not between the toolbar and the legend', async () => {
+    tplResult = () => Promise.resolve({ items: searchFixtureItems(), locations: DEFAULT_TPL_LOCATIONS });
+    await boot();
+    switchToTpl();
+    const wrap = $('#tplSearchWrap')!;
+    const results = $('#tplSearchResults')!;
+    expect(wrap.contains(results)).toBe(true);
+  });
+
+  it('clicking outside the search box and dropdown closes the dropdown but keeps the typed text', async () => {
+    tplResult = () => Promise.resolve({ items: searchFixtureItems(), locations: DEFAULT_TPL_LOCATIONS });
+    await boot();
+    switchToTpl();
+    const input = $('#tplSearch') as HTMLInputElement;
+    type(input, '945');
+    expect($('#tplSearchResults')!.style.display).not.toBe('none');
+    $('#tplLegend')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    expect($('#tplSearchResults')!.style.display).toBe('none');
+    expect(input.value).toBe('945');
+    expect($('[data-tplpo="200"]')).toBeFalsy(); // the chip filter itself is unaffected
+  });
+
+  it('typing again after an outside-click dismissal reopens the dropdown', async () => {
+    tplResult = () => Promise.resolve({ items: searchFixtureItems(), locations: DEFAULT_TPL_LOCATIONS });
+    await boot();
+    switchToTpl();
+    const input = $('#tplSearch') as HTMLInputElement;
+    type(input, '945');
+    $('#tplLegend')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    expect($('#tplSearchResults')!.style.display).toBe('none');
+    type(input, '94');
+    expect($('#tplSearchResults')!.style.display).not.toBe('none');
+  });
+});
+
+describe('3PL Inbound search box — Esc closes an open popup before clearing search', () => {
+  it('Esc closes the event popup first; a second Esc then clears the search', async () => {
+    tplResult = () => Promise.resolve({ items: searchFixtureItems(), locations: DEFAULT_TPL_LOCATIONS });
+    await boot();
+    switchToTpl();
+    const input = $('#tplSearch') as HTMLInputElement;
+    type(input, '945');
+    click($('[data-tplpo="945"]')!);
+    expect($('#tplEventOverlay')!.classList.contains('on')).toBe(true);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect($('#tplEventOverlay')!.classList.contains('on')).toBe(false);
+    expect(input.value).toBe('945'); // the search text survives the popup-closing Esc
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(input.value).toBe('');
+  });
+
+  it('Esc closes the Add-event popup first, same order', async () => {
+    tplResult = () => Promise.resolve({ items: searchFixtureItems(), locations: DEFAULT_TPL_LOCATIONS });
+    await boot();
+    switchToTpl();
+    click($('#tplAddEventBtn')!);
+    expect($('#tplAddOverlay')!.classList.contains('on')).toBe(true);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect($('#tplAddOverlay')!.classList.contains('on')).toBe(false);
+  });
+
+  it('does not fire on the Line Hours tab, so its own Esc (tile selection) still works unopposed', async () => {
+    tplResult = () => Promise.resolve({ items: searchFixtureItems(), locations: DEFAULT_TPL_LOCATIONS });
+    await boot();
+    switchToTpl();
+    const input = $('#tplSearch') as HTMLInputElement;
+    type(input, '945');
+    click($('[data-tab="linehours"]')!);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    // Still on the Line Hours tab, and the (now-hidden) 3PL search box is untouched.
+    expect(input.value).toBe('945');
   });
 });

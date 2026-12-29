@@ -444,7 +444,9 @@
   .tpl-week-lane-label{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:600;color:var(--txt2);padding:6px 4px}
   .tpl-week-cell{background:var(--surface2);border:1px solid var(--line);border-radius:6px;min-height:44px;padding:4px}
   .tpl-chip-flash{outline:2px solid var(--accent);outline-offset:1px}
-  .tpl-search-results{background:var(--surface2);border:1px solid var(--line);border-radius:8px;padding:4px;margin:2px 0 10px;max-height:260px;overflow-y:auto}
+  /* Floating dropdown, not in the page flow (TASK: results list must not shove the grid down) —
+     anchored under #tplSearchWrap (the input+clear button), which is its positioned ancestor. */
+  .tpl-search-results{position:absolute;top:100%;left:0;margin-top:4px;width:100%;min-width:320px;max-width:calc(100vw - 32px);background:var(--surface2);border:1px solid var(--line);border-radius:8px;padding:4px;max-height:260px;overflow-y:auto;box-shadow:0 8px 24px rgba(0,0,0,.4);z-index:20}
   .tpl-search-row{display:flex;align-items:center;gap:6px;width:100%;text-align:left;background:none;border:none;color:var(--txt);font:inherit;font-size:12px;padding:6px 8px;border-radius:6px;cursor:pointer}
   .tpl-search-row:hover{background:rgba(124,108,255,.12)}
   .tpl-search-row.tpl-search-row-hidden{opacity:.5}

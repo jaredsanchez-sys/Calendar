@@ -375,6 +375,11 @@ describe('tplItemMatchesSearch (TASK.md: 3PL Inbound search box)', () => {
     expect(tplItemMatchesSearch(item945, locations, 'nutrisource')).toBe(false);
   });
 
+  it('matches supplier only at the start of a word, not mid-word', () => {
+    expect(tplItemMatchesSearch(item945, locations, 'tuf')).toBe(true); // start of "Tuffy's"
+    expect(tplItemMatchesSearch(item945, locations, 'uffy')).toBe(false); // mid-word
+  });
+
   it('matches location code, badge, and name', () => {
     expect(tplItemMatchesSearch(item945, locations, 'ABONTARIO')).toBe(true);
     expect(tplItemMatchesSearch(item945, locations, 'ont')).toBe(true);
@@ -385,6 +390,13 @@ describe('tplItemMatchesSearch (TASK.md: 3PL Inbound search box)', () => {
   it('matches the private note, including truck text', () => {
     expect(tplItemMatchesSearch(item945, locations, 'truck 1 of 2')).toBe(true);
     expect(tplItemMatchesSearch(item945, locations, 'ONTARIO, CA')).toBe(true);
+  });
+
+  it('matches the private note only at the start of a word (no mid-word noise)', () => {
+    const ontNote = { po: '918', privateNote: 'front door, ask for Montreal desk' };
+    expect(tplItemMatchesSearch(ontNote, locations, 'ont')).toBe(false); // mid-word in "front"/"Montreal"
+    expect(tplItemMatchesSearch({ po: '918', privateNote: 'ONT dock' }, locations, 'ont')).toBe(true);
+    expect(tplItemMatchesSearch({ po: '918', privateNote: 'head to ONT' }, locations, 'ont')).toBe(true);
   });
 
   it('is case-insensitive across every field', () => {
