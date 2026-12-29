@@ -125,6 +125,16 @@ describe('findDuplicatePos — field coverage', () => {
     const tplItems = [tpl({ po: '912' }), tpl({ po: '950', received: true })];
     expect(findDuplicatePos(events, tplItems)).toEqual([]);
   });
+
+  it('flags a hand-added row the same as a feed row — it is a plain tpl item with no special fields', () => {
+    // A row from the add popup (sheetArrivalDate/sheetLocationCode both null, no supplier yet)
+    // is otherwise shaped exactly like any other tplItems entry, so it should trip the same flag.
+    const events = [ev({ type: 'inbound', date: '2026-12-29', po: "Tuffy's 99999 8am" })];
+    const tplItems = [tpl({ po: '99999', locationCode: 'TQL', arrivalDate: '2026-12-29' })];
+    const dups = findDuplicatePos(events, tplItems);
+    expect(dups).toHaveLength(1);
+    expect(dups[0].po).toBe('99999');
+  });
 });
 
 describe('display text helpers', () => {

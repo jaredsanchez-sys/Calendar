@@ -4,6 +4,7 @@ import {
   isInScope,
   parsePrivateNoteLocation,
   stripLeadingZeros,
+  normalizePoNumber,
   locationStyle,
   sortLocationsForDisplay,
   stackIndex,
@@ -111,6 +112,20 @@ describe('stripLeadingZeros (Haul po_number is zero-padded)', () => {
     expect(stripLeadingZeros('000946')).toBe('946');
     expect(stripLeadingZeros('912')).toBe('912');
     expect(stripLeadingZeros('000000')).toBe('0');
+  });
+});
+
+describe('normalizePoNumber (add popup PO# field)', () => {
+  it('strips a leading zero-pad', () => {
+    expect(normalizePoNumber('0950')).toBe('950');
+  });
+  it('strips a "PO " prefix and any other non-digits', () => {
+    expect(normalizePoNumber('PO 950')).toBe('950');
+    expect(normalizePoNumber('#950')).toBe('950');
+    expect(normalizePoNumber('po950')).toBe('950');
+  });
+  it('combines both — a zero-padded, prefixed PO', () => {
+    expect(normalizePoNumber('PO 0950')).toBe('950');
   });
 });
 

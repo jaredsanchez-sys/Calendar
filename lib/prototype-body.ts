@@ -215,6 +215,7 @@ export const PROTOTYPE_BODY_HTML = `
             <button data-tplview="month" class="on">Month</button>
             <button data-tplview="week">Week</button>
           </div>
+          <button class="act primary admin-only" id="tplAddEventBtn">+ Add event</button>
         </div>
         <div id="tplSearchBar" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0 2px">
           <div style="position:relative;display:inline-block">
@@ -266,6 +267,34 @@ export const PROTOTYPE_BODY_HTML = `
     <div class="modal-actions">
       <button class="act" id="tplEvCancel">Close</button>
       <button class="act primary" id="tplEvSave">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- 3PL INBOUND: add event modal -->
+<div class="overlay" id="tplAddOverlay">
+  <div class="modal">
+    <h3>Add event</h3>
+    <div class="field"><label>PO#</label><input id="tplAddPo" placeholder="e.g. 950" inputmode="numeric"></div>
+    <div id="tplAddPoInfo" style="display:none"></div>
+    <div class="field"><label>Location</label><select id="tplAddLocation"></select></div>
+    <div class="field"><label>Arrival date</label><input type="date" id="tplAddDate"></div>
+    <div class="field"><label>Status</label>
+      <div class="tpl-status-control" id="tplAddStatusControl">
+        <button type="button" class="act on" data-tplstatus="tentative">Tentative</button>
+        <button type="button" class="act" data-tplstatus="confirmed">Confirmed</button>
+      </div>
+    </div>
+    <div class="field"><label>Note <span style="color:var(--txt3)">(optional)</span></label><input id="tplAddNote" placeholder="optional"></div>
+    <div class="field"><label>Pickup ref <span style="color:var(--txt3)">(optional)</span></label><input id="tplAddPickupRef" placeholder="optional"></div>
+    <div class="field"><label>Pallets / Weight (lb) <span style="color:var(--txt3)">(optional)</span></label>
+      <div class="hrs3" style="grid-template-columns:1fr 1fr"><input id="tplAddPallets" type="number" placeholder="Pallets"><input id="tplAddWeight" type="number" placeholder="Weight lb"></div>
+    </div>
+    <div class="field"><label>Pallet dims <span style="color:var(--txt3)">(optional)</span></label><input id="tplAddPalletDims" placeholder="e.g. 48x40x48"></div>
+    <div class="hint lh-warn" id="tplAddError" style="display:none"></div>
+    <div class="modal-actions">
+      <button class="act" id="tplAddCancel">Cancel</button>
+      <button class="act primary" id="tplAddSave">Save</button>
     </div>
   </div>
 </div>

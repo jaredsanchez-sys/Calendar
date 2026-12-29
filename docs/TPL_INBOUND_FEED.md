@@ -69,6 +69,26 @@ with no matching `tpl_locations` row, just write that code into `tpl_inbound.loc
 as-is; the app renders unseeded codes grey ("unassigned color") until someone adds a legend
 entry for it by hand.
 
+## Hand-added rows (app's "+ Add event")
+The app itself can insert a brand-new `tpl_inbound` row (the 3PL Inbound tab's "+ Add event",
+or clicking an empty day/lane cell) — PO#, location, arrival date, and Tentative/Confirmed only;
+there's no Received option in that popup. That insert leaves `sheet_arrival_date` and
+`sheet_location_code` NULL (never sets them). The feed reads NULL `sheet_location_code` as
+"hand-added": when such a PO later shows up in scope, the feed sets ONLY the `sheet_*` baselines
+and KEEPS the app's `arrival_date`/`location_code`; from then on the normal hold rule applies
+(the feed only overwrites when the source value changes from that baseline). For a hand-added PO
+that is out of scope but present in IN - PO Exp, the feed fills only the PO info fields
+(supplier, cases, line_count, private_note, received). Until then the row's `supplier` is `''`.
+
+## po_lookup (supabase/15_po_lookup.sql) — read-only PO info for the add popup
+A second table, `po_lookup(po, supplier, cases, line_count, private_note, arrival_date,
+received, updated_at)`, keyed on the same stripped PO number as `tpl_inbound`. The feed should
+keep it filled in for every PO it has seen anywhere (in scope or not — this is a lookup aid, not
+a scope gate), within about 5 minutes of a PO first showing up. The app only ever reads this
+table (one `select … eq('po', po)` when a PO# is typed into the add popup) — it never writes to
+`po_lookup`, and a missing table, a missing row, or an error are all treated the same as "no info
+yet," never an error.
+
 ## Example — the 12/21 in-scope set (spec §7)
 - TQL: 912, 913, 918, 920 (received), 950, 951 (arrival 12/30), 953, 954 (arrival 1/3).
 - AB (NutriSource SFP / Tuffy's stocking, all arrival 12/29): 946 + 945 → `ABONTARIO`,

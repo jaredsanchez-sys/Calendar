@@ -13,6 +13,9 @@ let itemsTableError: unknown = null;
 let locationsTableError: unknown = null;
 let items: Row[] = [];
 let locations: Row[] = [];
+let poLookupError: unknown = null;
+let poLookupRow: Row | null = null;
+let insertError: unknown = null;
 
 function makeTable(name: string) {
   const q: Record<string, any> = {
@@ -41,9 +44,21 @@ function makeTable(name: string) {
     },
     insert(row: Row) {
       insertCalls.push({ table: name, row });
-      return Promise.resolve({ data: null, error: rejectError });
+      const error = name === 'tpl_inbound' ? insertError : rejectError;
+      return Promise.resolve({ data: null, error });
     },
     select() {
+      if (name === 'po_lookup') {
+        return {
+          eq(_col: string, _val: unknown) {
+            return {
+              maybeSingle() {
+                return Promise.resolve({ data: poLookupError ? null : poLookupRow, error: poLookupError });
+              },
+            };
+          },
+        };
+      }
       return q;
     },
     order() {
@@ -73,6 +88,8 @@ import {
   updateTplInboundManual,
   updateTplInboundReceived,
   saveTplLocation,
+  lookupPo,
+  insertTplInbound,
 } from '../lib/db';
 
 beforeEach(() => {
@@ -83,6 +100,9 @@ beforeEach(() => {
   locationsTableError = null;
   items = [];
   locations = [];
+  poLookupError = null;
+  poLookupRow = null;
+  insertError = null;
 });
 
 describe('updateTplInboundDate', () => {
@@ -286,6 +306,102 @@ describe('write failure dispatches arc-ops-save-failed', () => {
     const handler = vi.fn();
     window.addEventListener('arc-ops-save-failed', handler);
     await expect(updateTplInboundDate('945', '2026-12-30', 'Jared', '2026-12-21T12:00:00.000Z')).rejects.toBeTruthy();
+    expect(handler).toHaveBeenCalledTimes(1);
+    window.removeEventListener('arc-ops-save-failed', handler);
+  });
+});
+
+describe('lookupPo — read-only PO-info lookup (supabase/15_po_lookup.sql)', () => {
+  it('maps a found row', async () => {
+    poLookupRow = {
+      po: '950', supplier: 'Tuffy\'s', cases: 12, line_count: 3, private_note: 'Ontario, CA',
+      arrival_date: '2026-12-29', received: false, updated_at: '2026-12-21T00:00:00.000Z',
+    };
+    const info = await lookupPo('950');
+    expect(info).toEqual({
+      po: '950', supplier: 'Tuffy\'s', cases: 12, lineCount: 3, privateNote: 'Ontario, CA',
+      arrivalDate: '2026-12-29', received: false, updatedAt: '2026-12-21T00:00:00.000Z',
+    });
+  });
+
+  it('returns null when the PO has no row yet', async () => {
+    poLookupRow = null;
+    expect(await lookupPo('999999')).toBeNull();
+  });
+
+  it('returns null, never throws, when the table is missing', async () => {
+    poLookupError = { code: '42P01', message: 'relation "po_lookup" does not exist' };
+    await expect(lookupPo('950')).resolves.toBeNull();
+  });
+
+  it('returns null, never throws, on any other error', async () => {
+    poLookupError = { message: 'boom' };
+    await expect(lookupPo('950')).resolves.toBeNull();
+  });
+});
+
+describe('insertTplInbound — the add-popup Save (plain insert, never upsert)', () => {
+  it('writes exactly po/location_code/arrival_date/type/note/updated_by/updated_at with no optional fields', async () => {
+    const result = await insertTplInbound({
+      po: '99999', locationCode: 'TQL', arrivalDate: '2026-12-30', type: 'tentative',
+      updatedBy: 'Jared', updatedAt: '2026-12-21T12:00:00.000Z',
+    });
+    expect(result).toEqual({ status: 'ok' });
+    expect(insertCalls).toHaveLength(1);
+    expect(insertCalls[0].table).toBe('tpl_inbound');
+    expect(Object.keys(insertCalls[0].row).sort()).toEqual(
+      ['arrival_date', 'location_code', 'note', 'po', 'type', 'updated_at', 'updated_by'].sort()
+    );
+    expect(insertCalls[0].row).toEqual({
+      po: '99999', location_code: 'TQL', arrival_date: '2026-12-30', type: 'tentative', note: null,
+      updated_by: 'Jared', updated_at: '2026-12-21T12:00:00.000Z',
+    });
+  });
+
+  it('never sends sheet_arrival_date/sheet_location_code/received/received_manual', async () => {
+    await insertTplInbound({
+      po: '99999', locationCode: 'TQL', arrivalDate: '2026-12-30', type: 'confirmed', note: 'called ahead',
+      updatedBy: 'Jared', updatedAt: '2026-12-21T12:00:00.000Z',
+    });
+    const keys = Object.keys(insertCalls[0].row);
+    for (const forbidden of ['sheet_arrival_date', 'sheet_location_code', 'received', 'received_manual', 'received_manual_at']) {
+      expect(keys).not.toContain(forbidden);
+    }
+  });
+
+  it('adds only the manual fields actually filled in', async () => {
+    await insertTplInbound({
+      po: '99999', locationCode: 'TQL', arrivalDate: '2026-12-30', type: 'tentative',
+      updatedBy: 'Jared', updatedAt: '2026-12-21T12:00:00.000Z',
+      manual: { pickupRef: 'PU-1', pallets: 4 },
+    });
+    expect(Object.keys(insertCalls[0].row).sort()).toEqual(
+      ['arrival_date', 'location_code', 'note', 'pallets', 'pickup_ref', 'po', 'type', 'updated_at', 'updated_by'].sort()
+    );
+    expect(insertCalls[0].row).toMatchObject({ pickup_ref: 'PU-1', pallets: 4 });
+    expect(insertCalls[0].row).not.toHaveProperty('weight_lb');
+    expect(insertCalls[0].row).not.toHaveProperty('pallet_dims');
+  });
+
+  it('returns a duplicate result on Postgres 23505 instead of throwing', async () => {
+    insertError = { code: '23505', message: 'duplicate key value violates unique constraint' };
+    const result = await insertTplInbound({
+      po: '950', locationCode: 'TQL', arrivalDate: '2026-12-30', type: 'tentative',
+      updatedBy: 'Jared', updatedAt: '2026-12-21T12:00:00.000Z',
+    });
+    expect(result).toEqual({ status: 'duplicate' });
+  });
+
+  it('throws (and dispatches arc-ops-save-failed) on any other insert error', async () => {
+    insertError = { message: 'boom' };
+    const handler = vi.fn();
+    window.addEventListener('arc-ops-save-failed', handler);
+    await expect(
+      insertTplInbound({
+        po: '950', locationCode: 'TQL', arrivalDate: '2026-12-30', type: 'tentative',
+        updatedBy: 'Jared', updatedAt: '2026-12-21T12:00:00.000Z',
+      })
+    ).rejects.toBeTruthy();
     expect(handler).toHaveBeenCalledTimes(1);
     window.removeEventListener('arc-ops-save-failed', handler);
   });

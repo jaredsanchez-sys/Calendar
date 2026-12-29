@@ -151,6 +151,10 @@ let tplView='month';       // 'month' | 'week'
 let tplHiddenLocations=new Set();  // legend click toggles a code in/out — view filter only, never persisted
 let tplEditingPo=null;
 let tplEditingLegendCode=null;
+// ===== Add-event popup (new row by hand) state =====
+let tplAddExistingItem=null;  // the already-loaded tplItems row matching the typed PO#, or null
+let tplAddLookupTimer=null;   // debounce handle for the ~300ms-after-typing PO-info lookup
+let tplAddLookupSeq=0;        // guards a slow lookupPo() response against a PO# typed after it fired
 // Free-text search (TASK.md): view-only filter, never persisted — a reload always starts empty.
 let tplFilter={q:''};
 // ===== Duplicate-PO flag (TASK.md: a PO shouldn't be on both the ARC calendar and 3PL Inbound) =====
@@ -2861,7 +2865,7 @@ function renderTplCalendar(){
     let html=`<div class="tpl-week-row tpl-week-head"><div></div>${days.map(d=>`<div class="tpl-week-daylbl${iso(d)===iso(today)?' today':''}">${DOW[d.getDay()]} ${d.getMonth()+1}/${d.getDate()}</div>`).join('')}</div>`;
     html+=visibleLocs.map(loc=>`<div class="tpl-week-row">`
       +`<div class="tpl-week-lane-label"><i class="dot" style="background:${escH(loc.color)}"></i>${escH(loc.badge)}</div>`
-      +days.map(d=>`<div class="tpl-week-cell" data-tpldate="${iso(d)}">${tplDayChipsHtml(iso(d),loc.code)}</div>`).join('')
+      +days.map(d=>`<div class="tpl-week-cell" data-tpldate="${iso(d)}" data-tplloc="${escH(loc.code)}">${tplDayChipsHtml(iso(d),loc.code)}</div>`).join('')
       +`</div>`).join('');
     weekEl.innerHTML=html;
   }
@@ -3089,11 +3093,15 @@ $('#tplCalWeek')?.addEventListener('dragover',tplOnDragOver);
 $('#tplCalWeek')?.addEventListener('drop',tplOnDrop);
 $('#tplCalMonth')?.addEventListener('click',e=>{
   if(tplDragSuppressClick)return;
-  const chip=e.target.closest('.tpl-chip'); if(chip)openTplEvent(chip.dataset.tplpo);
+  const chip=e.target.closest('.tpl-chip'); if(chip){openTplEvent(chip.dataset.tplpo);return;}
+  if(role!=='admin')return;
+  const cell=e.target.closest('[data-tpldate]'); if(cell)openTplAddEvent({date:cell.dataset.tpldate});
 });
 $('#tplCalWeek')?.addEventListener('click',e=>{
   if(tplDragSuppressClick)return;
-  const chip=e.target.closest('.tpl-chip'); if(chip)openTplEvent(chip.dataset.tplpo);
+  const chip=e.target.closest('.tpl-chip'); if(chip){openTplEvent(chip.dataset.tplpo);return;}
+  if(role!=='admin')return;
+  const cell=e.target.closest('[data-tpldate]'); if(cell)openTplAddEvent({date:cell.dataset.tpldate,locationCode:cell.dataset.tplloc});
 });
 $('#tplLegend')?.addEventListener('click',e=>{
   const editBtn=e.target.closest('[data-tpl-legedit]');
@@ -3179,6 +3187,170 @@ $('#tplLegSave')?.addEventListener('click',()=>{
   $('#tplLegendOverlay').classList.remove('on');
   tplEditingLegendCode=null;
   renderTplLegend();renderTplCalendar();
+});
+
+// ===== Add event (hand-added row — docs/TPL_INBOUND_FEED.md) =====
+// Ways in: the toolbar button, or clicking empty space in a month day-cell / week location-lane
+// cell (role===admin only, same gate as the main calendar's "click a day to add"). Required: PO#,
+// Location, Arrival date. Status defaults Tentative — no Received option here (spec: a hand-added
+// row starts life the same way the feed would start one). The PO-info panel is read-only and never
+// blocks Save except when the typed PO is already a loaded row (see tplAddCheckPo).
+function tplAddLocationOptionsHtml(selected){
+  return tplDisplayLocations().map(l=>`<option value="${escH(l.code)}" ${l.code===selected?'selected':''}>${escH(l.badge)} ${escH(l.name)}</option>`).join('');
+}
+function tplAddSetStatus(status){
+  $$('#tplAddStatusControl button').forEach(b=>b.classList.toggle('on',b.dataset.tplstatus===status));
+}
+function tplAddCurrentStatus(){
+  const b=$('#tplAddStatusControl button.on');
+  return b?b.dataset.tplstatus:'tentative';
+}
+function tplAddSyncSaveEnabled(){
+  const saveBtn=$('#tplAddSave'); if(saveBtn)saveBtn.disabled=!!tplAddExistingItem;
+}
+function tplAddRenderInfoPanel(html){
+  const el=$('#tplAddPoInfo'); if(!el)return;
+  el.style.display=html?'':'none';
+  el.innerHTML=html||'';
+}
+// Typed PO# (normalized the same way the feed normalizes Haul's po_number) matched first against
+// rows already loaded on this tab — if it's already here, Save is pointless (and would 23505) so
+// this disables it and offers "Open it" instead of calling the DB at all. Otherwise a best-effort,
+// never-blocking read from po_lookup (supabase/15_po_lookup.sql) for display only.
+async function tplAddCheckPo(){
+  const po=TPL.normalizePoNumber($('#tplAddPo').value);
+  tplAddExistingItem=null;
+  tplAddSyncSaveEnabled();
+  if(!po){tplAddRenderInfoPanel('');return;}
+  const existing=tplItems.find(i=>TPL.normalizePoNumber(i.po)===po);
+  if(existing){
+    tplAddExistingItem=existing;
+    tplAddSyncSaveEnabled();
+    const style=TPL.locationStyle(existing.locationCode,tplLocations);
+    const dayLbl=existing.arrivalDate?tplFmtDayLabel(existing.arrivalDate):'an unscheduled date';
+    tplAddRenderInfoPanel(
+      `<div class="dup-po-warning">PO ${escH(po)} is already on ${escH(dayLbl)} at ${escH(style.name)}. `
+      +`<button type="button" class="act" id="tplAddOpenExisting" style="margin-left:6px">Open it</button></div>`
+    );
+    return;
+  }
+  const seq=++tplAddLookupSeq;
+  const info=await db.lookupPo(po);
+  if(seq!==tplAddLookupSeq)return; // the PO# field moved on since this request went out
+  if(!info){
+    tplAddRenderInfoPanel(`<div class="note">PO info fills in within 5 min.</div>`);
+    return;
+  }
+  const fullNote=info.privateNote||'';
+  const notePreview=fullNote.length>60?fullNote.slice(0,60)+'…':fullNote;
+  tplAddRenderInfoPanel(
+    `<div class="note">Supplier: ${escH(info.supplier||'—')} · Lines: ${info.lineCount??'—'} · Cases: ${info.cases??'—'} · Received: ${info.received?'Yes':'No'}`
+    +(fullNote?` · <span title="${escH(fullNote)}">Note: ${escH(notePreview)}</span>`:'')
+    +`</div>`
+  );
+}
+function tplAddResetForm(){
+  $('#tplAddPo').value='';
+  $('#tplAddNote').value='';
+  $('#tplAddPickupRef').value='';
+  $('#tplAddPallets').value='';
+  $('#tplAddWeight').value='';
+  $('#tplAddPalletDims').value='';
+  clearTimeout(tplAddLookupTimer);
+  tplAddLookupSeq++;
+  tplAddExistingItem=null;
+  tplAddRenderInfoPanel('');
+  const errEl=$('#tplAddError'); if(errEl){errEl.style.display='none';errEl.textContent='';}
+  tplAddSetStatus('tentative');
+  tplAddSyncSaveEnabled();
+}
+function openTplAddEvent(opts){
+  opts=opts||{};
+  tplAddResetForm();
+  $('#tplAddDate').value=opts.date||iso(getNow());
+  const locs=tplDisplayLocations();
+  const selected=opts.locationCode||(locs[0]&&locs[0].code)||'';
+  $('#tplAddLocation').innerHTML=tplAddLocationOptionsHtml(selected);
+  $('#tplAddOverlay').classList.add('on');
+  $('#tplAddPo').focus();
+}
+function tplAddClose(){
+  $('#tplAddOverlay').classList.remove('on');
+  clearTimeout(tplAddLookupTimer);
+}
+$('#tplAddEventBtn')?.addEventListener('click',()=>openTplAddEvent({date:iso(getNow())}));
+$('#tplAddCancel')?.addEventListener('click',tplAddClose);
+$('#tplAddStatusControl')?.addEventListener('click',e=>{
+  const b=e.target.closest('[data-tplstatus]'); if(!b)return;
+  tplAddSetStatus(b.dataset.tplstatus);
+});
+$('#tplAddPo')?.addEventListener('input',()=>{
+  clearTimeout(tplAddLookupTimer);
+  tplAddExistingItem=null;
+  tplAddSyncSaveEnabled();
+  tplAddRenderInfoPanel('');
+  if(!$('#tplAddPo').value.trim())return;
+  tplAddLookupTimer=setTimeout(tplAddCheckPo,300);
+});
+$('#tplAddPoInfo')?.addEventListener('click',e=>{
+  if(!e.target.closest('#tplAddOpenExisting'))return;
+  const it=tplAddExistingItem; if(!it)return;
+  tplAddClose();
+  openTplEvent(it.po);
+});
+$('#tplAddSave')?.addEventListener('click',async()=>{
+  const po=TPL.normalizePoNumber($('#tplAddPo').value);
+  const locationCode=$('#tplAddLocation').value||'';
+  const arrivalDate=$('#tplAddDate').value||'';
+  const errEl=$('#tplAddError');
+  if(errEl){errEl.style.display='none';errEl.textContent='';}
+  if(!po||!locationCode||!arrivalDate){
+    if(errEl){errEl.textContent='PO#, location, and arrival date are required.';errEl.style.display='';}
+    return;
+  }
+  if(tplAddExistingItem)return;
+  const type=tplAddCurrentStatus()==='confirmed'?'confirmed':'tentative';
+  const note=$('#tplAddNote').value.trim()||null;
+  const pickupRef=$('#tplAddPickupRef').value.trim();
+  const palRaw=$('#tplAddPallets').value;
+  const wtRaw=$('#tplAddWeight').value;
+  const palletDims=$('#tplAddPalletDims').value.trim();
+  const manual={};
+  if(pickupRef)manual.pickupRef=pickupRef;
+  if(palRaw!=='')manual.pallets=Number(palRaw);
+  if(wtRaw!=='')manual.weightLb=Number(wtRaw);
+  if(palletDims)manual.palletDims=palletDims;
+  const now=getNow().toISOString();
+  const saveBtn=$('#tplAddSave'); if(saveBtn)saveBtn.disabled=true;
+  try{
+    const result=await db.insertTplInbound({
+      po,locationCode,arrivalDate,type,note,
+      updatedBy:tplEditor(),updatedAt:now,
+      manual:Object.keys(manual).length?manual:undefined,
+    });
+    if(result&&result.status==='duplicate'){
+      // Lost a race with another client inserting the same PO — we don't have that row's date/
+      // location locally (no reload happened), so this is a best-effort generic notice rather
+      // than the full "already on <day> at <location>" panel used above.
+      tplAddRenderInfoPanel(`<div class="dup-po-warning">PO ${escH(po)} is already on 3PL Inbound.</div>`);
+      if(saveBtn)saveBtn.disabled=true;
+      return;
+    }
+    tplItems.push({
+      po,supplier:'',locationCode,arrivalDate,type,
+      cases:null,pallets:manual.pallets??null,weightLb:manual.weightLb??null,lineCount:null,
+      note,privateNote:null,received:false,receivedDate:null,
+      receivedManual:null,receivedManualAt:null,
+      pickupRef:manual.pickupRef??null,palletDims:manual.palletDims??null,
+      updatedBy:tplEditor(),updatedAt:now,
+      sheetArrivalDate:null,sheetLocationCode:null,
+    });
+    tplAddClose();
+    tplRefreshDuplicatesAfterTplChange();
+  }catch(e){
+    if(errEl){errEl.textContent="Couldn't save. Try again.";errEl.style.display='';}
+    if(saveBtn)saveBtn.disabled=false;
+  }
 });
 
 const LS_KEY='arcOpsPrototypeV1'; // retained as a no-op constant; persistence is via db.ts

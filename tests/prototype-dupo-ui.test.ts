@@ -16,7 +16,12 @@ const dbCalls = {
   saveTplLocation: vi.fn(),
   upsertEvent: vi.fn(),
   deleteEvent: vi.fn(),
+  lookupPo: vi.fn(),
+  insertTplInbound: vi.fn(),
 };
+
+let lookupPoResult: ((po: string) => Promise<unknown>) | null = null;
+let insertTplInboundResult: ((row: unknown) => Promise<unknown>) | null = null;
 
 let tplResult: (() => Promise<{ items: unknown[]; locations: unknown[] }>) | null = null;
 
@@ -114,6 +119,14 @@ vi.mock('../lib/db', () => ({
     dbCalls.saveTplLocation(...a);
     return Promise.resolve();
   },
+  lookupPo: (...a: [string]) => {
+    dbCalls.lookupPo(...a);
+    return lookupPoResult!(a[0]);
+  },
+  insertTplInbound: (...a: [unknown]) => {
+    dbCalls.insertTplInbound(...a);
+    return insertTplInboundResult!(a[0]);
+  },
 }));
 
 async function boot() {
@@ -174,6 +187,8 @@ beforeEach(() => {
   Object.values(dbCalls).forEach((fn) => fn.mockClear());
   baseDbState.events = [];
   tplResult = () => Promise.resolve({ items: [], locations: DEFAULT_TPL_LOCATIONS });
+  lookupPoResult = () => Promise.resolve(null);
+  insertTplInboundResult = () => Promise.resolve({ status: 'ok' });
 });
 
 afterEach(() => {
@@ -287,5 +302,25 @@ describe('duplicate PO flag — zero writes on page load', () => {
     await boot();
     switchToTpl();
     Object.values(dbCalls).forEach((fn) => expect(fn).not.toHaveBeenCalled());
+  });
+});
+
+describe('duplicate PO flag — a hand-added row (Add event) is a plain tpl item, flags just like a feed row', () => {
+  it('shows the ⚠ badge and banner once a PO matching an existing ARC event is added by hand', async () => {
+    baseDbState.events = [{ id: 1, type: 'inbound', date: '2026-12-29', po: "Tuffy's 99999 8am" }];
+    tplResult = () => Promise.resolve({ items: [], locations: DEFAULT_TPL_LOCATIONS });
+    await boot();
+    expect($('#calDupBanner')!.style.display).toBe('none');
+    switchToTpl();
+    click($('#tplAddEventBtn')!);
+    (($('#tplAddPo') as HTMLInputElement)).value = '99999';
+    (($('#tplAddLocation') as HTMLSelectElement)).value = 'TQL';
+    (($('#tplAddDate') as HTMLInputElement)).value = '2026-12-29';
+    click($('#tplAddSave')!);
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    expect($('#tplAddOverlay')!.classList.contains('on')).toBe(false);
+    expect($('[data-tplpo="99999"] .dup-po-badge')).toBeTruthy();
+    expect($('#tplDupBanner')!.style.display).not.toBe('none');
+    expect($('#calDupBanner')!.style.display).not.toBe('none');
   });
 });
