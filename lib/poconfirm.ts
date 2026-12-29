@@ -173,7 +173,12 @@ export function poStatus(
   events: MatchableEvent[],
   _now: Date
 ): PoStatusResult {
-  if (item.type === 'Scrape' || item.type === 'Current') {
+  if (item.type === 'Current') {
+    return { status: 'confirmed', effectiveArrival: null };
+  }
+  if (item.type === 'Scrape') {
+    // A Scrape with "Arrival unknown" ticked (no date) is NOT confirmed — show it as unknown.
+    if (!item.date) return { status: 'tentative', effectiveArrival: null, arrivalUnknown: true };
     return { status: 'confirmed', effectiveArrival: null };
   }
 

@@ -938,6 +938,27 @@ describe('Line Hours tab — CONFIRMED vs TENTATIVE incoming POs (see lib/poconf
     };
   }
 
+  it('a Scrape with "Arrival unknown" (no date) shows Arrival unknown, never CONFIRMED; a dated Scrape stays Confirmed', async () => {
+    baseDbState.events = [];
+    lineHoursResult = () =>
+      Promise.resolve({
+        items: [
+          mkPoItem({ id: 'scrUnk', name: 'Scrape 12.28', type: 'Scrape', date: null, hours: { 1: 3 } }),
+          mkPoItem({ id: 'scrDated', name: 'Scrape 12.21', type: 'Scrape', date: '2026-12-21T15:00:00.000Z', hours: { 1: 2 } }),
+        ],
+        people: ['Jared'],
+      });
+    await boot();
+    switchToLineHours();
+    const unk = $('tr.lhrow[data-id="scrUnk"] .lh-pill-row')!;
+    expect(unk).not.toBeNull();
+    expect(unk.querySelector('.lh-pill-conf')).toBeNull();
+    expect(unk.textContent).not.toMatch(/confirmed/i);
+    expect(unk.textContent).toContain('Arrival unknown');
+    const dated = $('tr.lhrow[data-id="scrDated"] .lh-pill-row')!;
+    expect(dated.querySelector('.lh-pill-conf')!.textContent).toBe('Confirmed');
+  });
+
   it('shows a Confirmed pill with the calendar\'s date/time, and the link opens that calendar event', async () => {
     baseDbState.events = [{ id: 601, type: 'inbound', date: '2026-11-20', ship: 'EA 916 - 11AM' }];
     lineHoursResult = () =>
