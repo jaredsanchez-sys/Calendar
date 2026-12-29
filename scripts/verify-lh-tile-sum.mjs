@@ -159,6 +159,23 @@ async function run() {
 
   assertTrue(writeLog.length === 0, `0 writes across the whole drag-select/Sum-bar flow (got ${writeLog.length})`);
 
+  // ----- Drag that starts on the hours number itself, not the tile padding -----
+  const numInput = tile(page, 'illy948', 1).locator('[data-lh-hrs]');
+  const numBox = await numInput.boundingBox();
+  await page.mouse.move(numBox.x + numBox.width / 2, numBox.y + numBox.height / 2);
+  await page.mouse.down();
+  const target949 = await tile(page, 'illy949', 1).boundingBox();
+  await page.mouse.move(target949.x + target949.width / 2, target949.y + 4, { steps: 5 });
+  await page.mouse.up();
+  await page.waitForTimeout(100);
+  const sumBarText4 = (await page.locator('#lhSumBar').innerText()).trim();
+  console.log(`drag starting on the hours number: Sum bar = "${sumBarText4}"`);
+  assertTrue(sumBarText4 === 'Sum: 8.4 h · Count: 2 · Avg: 4.2 h', `Sum bar reflects a drag that started on the hours number (got "${sumBarText4}")`);
+  assertTrue(writeLog.length === 0, `0 writes for a drag that started on the hours number (got ${writeLog.length})`);
+  await shot(page, '05-drag-from-number.png');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(100);
+
   // ----- Done button still works and does not start a selection -----
   writeLog.length = 0;
   await tile(page, 'illy949', 1).locator('.lhw-dbtn').click();

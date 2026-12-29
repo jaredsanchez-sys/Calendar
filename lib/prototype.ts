@@ -144,6 +144,7 @@ let lhHoldMissing=false;
 let lhSelected=new Set();       // Set<LHSEL.SelKey>, keys are `${itemId}:${line}`
 let lhSelAnchor=null;           // {itemId,line} — the last plain-clicked/drag-started tile; shift-click extends from here
 let lhDragging=false;
+let lhPendingStart=null;        // {tile,x,y,el} — mousedown landed on an hours input; becomes a real drag only once the pointer leaves that tile or travels far enough while the button is held
 
 // ===== 3PL Inbound tab state (separate tables — supabase/12_tpl_inbound.sql) =====
 // Edit access same as the rest of the app (not admin-gated) — spec has no admin/viewer split
@@ -2775,6 +2776,28 @@ function lhClearSelection(){
   lhRenderSelection();
 }
 $('#lhItemsTbl')?.addEventListener('mousedown',e=>{
+  const hrsInput=e.target.closest('[data-lh-hrs]');
+  if(hrsInput){
+    const tile=lhTileFromEl(hrsInput); if(!tile)return;
+    // Cmd/Ctrl/Shift-click on the number selects/extends same as the tile body. A plain
+    // mousedown here is only a *pending* start — no preventDefault, so a plain click still
+    // focuses the input and lets you type; it only becomes a drag in lhDragOver below.
+    if(e.metaKey||e.ctrlKey){
+      e.preventDefault();
+      lhSelected=LHSEL.toggleKey(lhSelected,LHSEL.tileKey(tile.itemId,tile.line));
+      lhSelAnchor=tile;
+      lhRenderSelection();
+      return;
+    }
+    if(e.shiftKey&&lhSelAnchor){
+      e.preventDefault();
+      lhSelected=new Set(LHSEL.rectKeys(lhRowOrder(),lhSelAnchor,tile));
+      lhRenderSelection();
+      return;
+    }
+    lhPendingStart={tile,x:e.clientX,y:e.clientY,el:hrsInput};
+    return;
+  }
   // Never starts a selection from an input/select/textarea/button/link or the Done label —
   // those keep working exactly as before, and get no preventDefault from us.
   if(e.target.closest('input,select,textarea,button,a,label'))return;
@@ -2799,7 +2822,28 @@ $('#lhItemsTbl')?.addEventListener('mousedown',e=>{
   lhSelected=new Set(LHSEL.rectKeys(lhRowOrder(),tile,tile));
   lhRenderSelection();
 });
+// Converts a pending start (mousedown on the hours number) into a real drag once the pointer,
+// button still held, enters a different tile or travels more than ~6px from the mousedown point.
+function lhMaybeConvertPendingStart(e){
+  if(!lhPendingStart)return false;
+  if(!(e.buttons&1)){lhPendingStart=null;return false;}
+  const {tile:startTile,x,y,el}=lhPendingStart;
+  const tile=lhTileFromEl(e.target);
+  const movedToOtherTile=tile&&(tile.itemId!==startTile.itemId||tile.line!==startTile.line);
+  const movedFar=Math.hypot(e.clientX-x,e.clientY-y)>6;
+  if(!movedToOtherTile&&!movedFar)return false;
+  lhPendingStart=null;
+  el.blur();
+  const sel=window.getSelection&&window.getSelection(); if(sel)sel.removeAllRanges();
+  lhSelAnchor=startTile;
+  lhDragging=true;
+  document.body.classList.add('lh-no-select');
+  lhSelected=new Set(LHSEL.rectKeys(lhRowOrder(),startTile,tile||startTile));
+  lhRenderSelection();
+  return true;
+}
 function lhDragOver(e){
+  if(lhMaybeConvertPendingStart(e))return;
   if(!lhDragging||!lhSelAnchor)return;
   const tile=lhTileFromEl(e.target); if(!tile)return;
   lhSelected=new Set(LHSEL.rectKeys(lhRowOrder(),lhSelAnchor,tile));
@@ -2808,6 +2852,9 @@ function lhDragOver(e){
 document.addEventListener('mouseover',lhDragOver);
 document.addEventListener('mousemove',lhDragOver);
 document.addEventListener('mouseup',()=>{
+  // A mouseup before conversion cancels the pending start — nothing gets selected and the
+  // input (already focused by the native mousedown) keeps focus, same as today.
+  lhPendingStart=null;
   if(!lhDragging)return;
   lhDragging=false;
   document.body.classList.remove('lh-no-select');

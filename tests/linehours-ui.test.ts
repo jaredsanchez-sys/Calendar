@@ -2021,6 +2021,54 @@ describe('Line Hours tab — drag-select hour tiles + Sum bar (lib/lhselect.ts)'
     expect(tile('illy952', 1).classList.contains('lh-tile-sel')).toBe(true);
   });
 
+  it('a drag that starts on the hours number itself selects all 3 tiles, the same as one starting on the padding', async () => {
+    lineHoursResult = () => Promise.resolve(seedThreeIlly());
+    await boot();
+    switchToLineHours();
+    const hrsInput = $('tr.lhrow[data-id="illy948"] [data-lh-hrs="1"]')! as HTMLInputElement;
+    hrsInput.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, buttons: 1, clientX: 0, clientY: 0 }));
+    expect(sumBar().style.display).toBe('none'); // pending start — nothing selected until the pointer leaves the tile
+    tile('illy952', 1).dispatchEvent(new MouseEvent('mouseover', { bubbles: true, buttons: 1, clientX: 0, clientY: 50 }));
+    tile('illy952', 1).dispatchEvent(new MouseEvent('mousemove', { bubbles: true, buttons: 1, clientX: 0, clientY: 50 }));
+    tile('illy952', 1).dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    expect(sumBar().textContent).toContain('Sum: 11.4 h');
+    expect(sumBar().textContent).toContain('Count: 3');
+    expect(tile('illy948', 1).classList.contains('lh-tile-sel')).toBe(true);
+    expect(tile('illy949', 1).classList.contains('lh-tile-sel')).toBe(true);
+    expect(tile('illy952', 1).classList.contains('lh-tile-sel')).toBe(true);
+    for (const fn of Object.values(dbCalls)) expect(fn).not.toHaveBeenCalled();
+  });
+
+  it('a plain mousedown+mouseup on an hours input selects nothing, and typing into it still saves the same payload shape as before', async () => {
+    lineHoursResult = () => Promise.resolve(seedThreeIlly());
+    await boot();
+    switchToLineHours();
+    const hrsInput = $('tr.lhrow[data-id="illy948"] [data-lh-hrs="1"]')! as HTMLInputElement;
+    hrsInput.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, buttons: 1 }));
+    hrsInput.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    expect(sumBar().style.display).toBe('none');
+    expect($$('.lh-tile-sel').length).toBe(0);
+    setVal(hrsInput, '7');
+    expect(dbCalls.upsertLineHoursItem).toHaveBeenCalledTimes(1);
+    const [saved] = dbCalls.upsertLineHoursItem.mock.calls[0];
+    expect(saved.hours[1]).toBe(7);
+    expect(Object.keys(saved).sort()).toEqual(Object.keys(seedThreeIlly().items[0]).sort());
+  });
+
+  it('a Cmd/Ctrl-click on an hours input toggles that tile, same as the tile body', async () => {
+    lineHoursResult = () => Promise.resolve(seedThreeIlly());
+    await boot();
+    switchToLineHours();
+    const hrsInput = $('tr.lhrow[data-id="illy948"] [data-lh-hrs="1"]')! as HTMLInputElement;
+    hrsInput.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, ctrlKey: true }));
+    expect(tile('illy948', 1).classList.contains('lh-tile-sel')).toBe(true);
+    expect(sumBar().textContent).toContain('Sum: 3.3 h');
+    hrsInput.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, ctrlKey: true }));
+    expect(tile('illy948', 1).classList.contains('lh-tile-sel')).toBe(false);
+    expect(sumBar().style.display).toBe('none');
+    for (const fn of Object.values(dbCalls)) expect(fn).not.toHaveBeenCalled();
+  });
+
   it('a selection spanning several lines shows a per-line breakdown', async () => {
     lineHoursResult = () => Promise.resolve(seedThreeIlly());
     await boot();
