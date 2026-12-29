@@ -1393,6 +1393,94 @@ export async function saveTplLocation(
   mirrorLocalBackupHint();
 }
 
+// ----- Add event (docs/TPL_INBOUND_FEED.md "hand-added rows") -----
+
+export interface PoLookupInfo {
+  po: string;
+  supplier: string | null;
+  cases: number | null;
+  lineCount: number | null;
+  privateNote: string | null;
+  arrivalDate: string | null;
+  received: boolean | null;
+  updatedAt: string | null;
+}
+
+/**
+ * Read-only lookup into `po_lookup` (supabase/15_po_lookup.sql) for the add-popup's PO-info
+ * panel. The table may not exist yet, the PO may not be in it yet (main's feed fills it in within
+ * ~5 min of a PO showing up anywhere), or the request may just fail — all three are "no info yet",
+ * never an error, so this never throws.
+ */
+export async function lookupPo(po: string): Promise<PoLookupInfo | null> {
+  try {
+    const sb = getSupabase();
+    const { data, error } = await sb.from('po_lookup').select('*').eq('po', po).maybeSingle();
+    if (error || !data) return null;
+    const r = data as Record<string, unknown>;
+    return {
+      po: String(r.po),
+      supplier: (r.supplier as string | null) ?? null,
+      cases: (r.cases as number | null) ?? null,
+      lineCount: (r.line_count as number | null) ?? null,
+      privateNote: (r.private_note as string | null) ?? null,
+      arrivalDate: (r.arrival_date as string | null) ?? null,
+      received: (r.received as boolean | null) ?? null,
+      updatedAt: (r.updated_at as string | null) ?? null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export interface NewTplInboundInput {
+  po: string;
+  locationCode: string;
+  arrivalDate: string;
+  type: 'tentative' | 'confirmed';
+  note?: string | null;
+  updatedBy: string | null;
+  updatedAt: string;
+  manual?: TplInboundManualFields;
+}
+
+export type InsertTplInboundResult = { status: 'ok' } | { status: 'duplicate' };
+
+/**
+ * The add-popup's Save: a plain `.insert()` (never an upsert — this is the one path that creates
+ * a brand-new row rather than editing an existing one). Writes exactly po/location_code/
+ * arrival_date/type/note/updated_by/updated_at, plus any manual field actually filled in. Never
+ * writes sheet_arrival_date/sheet_location_code (the feed treats a NULL sheet_* pair as "hand-
+ * added", docs/TPL_INBOUND_FEED.md) or received/received_manual (the add popup has no Received
+ * option). A concurrent insert of the same PO (Postgres 23505) comes back as a `duplicate` result
+ * instead of throwing, so the UI can fall back to the same "already on" panel.
+ */
+export async function insertTplInbound(input: NewTplInboundInput): Promise<InsertTplInboundResult> {
+  const sb = getSupabase();
+  const row: Record<string, unknown> = {
+    po: input.po,
+    location_code: input.locationCode,
+    arrival_date: input.arrivalDate,
+    type: input.type,
+    note: input.note ?? null,
+    updated_by: input.updatedBy,
+    updated_at: input.updatedAt,
+  };
+  if (input.manual) {
+    if ('pickupRef' in input.manual) row.pickup_ref = input.manual.pickupRef ?? null;
+    if ('pallets' in input.manual) row.pallets = input.manual.pallets ?? null;
+    if ('weightLb' in input.manual) row.weight_lb = input.manual.weightLb ?? null;
+    if ('palletDims' in input.manual) row.pallet_dims = input.manual.palletDims ?? null;
+  }
+  const { error } = await sb.from('tpl_inbound').insert(row);
+  if (error) {
+    if ((error as { code?: string }).code === '23505') return { status: 'duplicate' };
+    throw reportWriteFailure(error);
+  }
+  mirrorLocalBackupHint();
+  return { status: 'ok' };
+}
+
 // ----- Realtime subscription -----
 // Subscribes to changes on all our tables. Calls `onChange()` when another client mutates anything.
 // Returns an unsubscribe function.

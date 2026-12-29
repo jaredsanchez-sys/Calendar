@@ -69,6 +69,27 @@ with no matching `tpl_locations` row, just write that code into `tpl_inbound.loc
 as-is; the app renders unseeded codes grey ("unassigned color") until someone adds a legend
 entry for it by hand.
 
+## Hand-added rows (app's "+ Add event")
+The app itself can insert a brand-new `tpl_inbound` row (the 3PL Inbound tab's "+ Add event",
+or clicking an empty day/lane cell) — PO#, location, arrival date, and Tentative/Confirmed only;
+there's no Received option in that popup. That insert leaves `sheet_arrival_date` and
+`sheet_location_code` NULL (never sets them), which is how the feed tells a hand-added row apart
+from one it created itself: a NULL `sheet_*` pair means "no shadow yet, the feed has never
+written this row" (same as the `existing === null` insert branch in `mergeFeedRow` above). The
+very next feed run that sees this PO therefore treats `arrival_date`/`location_code` as never
+having a shadow — the feed overwrites them with its resolved value and sets the shadow to match,
+same as any other first-time insert. In other words: once the feed catches up to a hand-added PO,
+it takes over `arrival_date`/`location_code` the hold rule's normal way: no special-casing needed.
+
+## po_lookup (supabase/15_po_lookup.sql) — read-only PO info for the add popup
+A second table, `po_lookup(po, supplier, cases, line_count, private_note, arrival_date,
+received, updated_at)`, keyed on the same stripped PO number as `tpl_inbound`. The feed should
+keep it filled in for every PO it has seen anywhere (in scope or not — this is a lookup aid, not
+a scope gate), within about 5 minutes of a PO first showing up. The app only ever reads this
+table (one `select … eq('po', po)` when a PO# is typed into the add popup) — it never writes to
+`po_lookup`, and a missing table, a missing row, or an error are all treated the same as "no info
+yet," never an error.
+
 ## Example — the 12/21 in-scope set (spec §7)
 - TQL: 912, 913, 918, 920 (received), 950, 951 (arrival 12/30), 953, 954 (arrival 1/3).
 - AB (NutriSource SFP / Tuffy's stocking, all arrival 12/29): 946 + 945 → `ABONTARIO`,

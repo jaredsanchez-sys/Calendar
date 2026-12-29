@@ -14,9 +14,13 @@ const dbCalls = {
   updateTplInboundManual: vi.fn(),
   updateTplInboundReceived: vi.fn(),
   saveTplLocation: vi.fn(),
+  lookupPo: vi.fn(),
+  insertTplInbound: vi.fn(),
 };
 
 let tplResult: (() => Promise<{ items: unknown[]; locations: unknown[] }>) | null = null;
+let lookupPoResult: ((po: string) => Promise<unknown>) | null = null;
+let insertTplInboundResult: ((row: unknown) => Promise<unknown>) | null = null;
 
 const baseDbState = {
   events: [],
@@ -106,6 +110,14 @@ vi.mock('../lib/db', () => ({
     dbCalls.saveTplLocation(...a);
     return Promise.resolve();
   },
+  lookupPo: (...a: [string]) => {
+    dbCalls.lookupPo(...a);
+    return lookupPoResult!(a[0]);
+  },
+  insertTplInbound: (...a: [unknown]) => {
+    dbCalls.insertTplInbound(...a);
+    return insertTplInboundResult!(a[0]);
+  },
 }));
 
 async function boot() {
@@ -151,6 +163,8 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-12-21T12:00:00Z'));
   Object.values(dbCalls).forEach((fn) => fn.mockClear());
   tplResult = () => Promise.resolve({ items: [], locations: DEFAULT_TPL_LOCATIONS });
+  lookupPoResult = () => Promise.resolve(null);
+  insertTplInboundResult = () => Promise.resolve({ status: 'ok' });
 });
 
 afterEach(() => {
@@ -525,5 +539,160 @@ describe('3PL Inbound — event popup edits', () => {
     click($('[data-tplpo="945"]')!);
     click($('#tplEvSave')!);
     Object.values(dbCalls).forEach((fn) => expect(fn).not.toHaveBeenCalled());
+  });
+});
+
+describe('3PL Inbound — Add event: ways in', () => {
+  it('the toolbar button opens the popup prefilled with today', async () => {
+    await boot();
+    switchToTpl();
+    expect($('#tplAddOverlay')!.classList.contains('on')).toBe(false);
+    click($('#tplAddEventBtn')!);
+    expect($('#tplAddOverlay')!.classList.contains('on')).toBe(true);
+    expect(($('#tplAddDate') as HTMLInputElement).value).toBe('2026-12-21');
+    expect(($('#tplAddPo') as HTMLInputElement).value).toBe('');
+    expect($('#tplAddStatusControl [data-tplstatus="tentative"]')!.classList.contains('on')).toBe(true);
+  });
+
+  it('clicking an empty month day-cell opens the popup prefilled with that date, but clicking a chip still opens the edit popup', async () => {
+    tplResult = () =>
+      Promise.resolve({ items: [rawRow({ po: '945', arrivalDate: '2026-12-22' })], locations: DEFAULT_TPL_LOCATIONS });
+    await boot();
+    switchToTpl();
+    const chip = $('#tplCalMonth [data-tplpo="945"]')!;
+    click(chip);
+    expect($('#tplEventOverlay')!.classList.contains('on')).toBe(true);
+    expect($('#tplAddOverlay')!.classList.contains('on')).toBe(false);
+    click($('#tplEvCancel')!);
+
+    const emptyCell = $('#tplCalMonth [data-tpldate="2026-12-25"]')!;
+    click(emptyCell);
+    expect($('#tplAddOverlay')!.classList.contains('on')).toBe(true);
+    expect(($('#tplAddDate') as HTMLInputElement).value).toBe('2026-12-25');
+    expect($('#tplEventOverlay')!.classList.contains('on')).toBe(false);
+  });
+
+  it('clicking an empty week location-lane cell prefills both date and that lane\'s location', async () => {
+    await boot();
+    switchToTpl();
+    click($('[data-tplview="week"]')!);
+    const ftwLaneRow = $$('#tplCalWeek .tpl-week-row').find((r) => r.textContent?.includes('FTW'))!;
+    expect(ftwLaneRow).toBeTruthy();
+    const cell = Array.from(ftwLaneRow.querySelectorAll('[data-tpldate]')).find(
+      (c) => (c as HTMLElement).dataset.tpldate === '2026-12-23'
+    ) as HTMLElement;
+    expect(cell).toBeTruthy();
+    click(cell);
+    expect($('#tplAddOverlay')!.classList.contains('on')).toBe(true);
+    expect(($('#tplAddDate') as HTMLInputElement).value).toBe('2026-12-23');
+    expect(($('#tplAddLocation') as HTMLSelectElement).value).toBe('ABFTWORTH');
+  });
+});
+
+describe('3PL Inbound — Add event: PO info panel', () => {
+  it('typing a PO already loaded on this tab shows "already on <day> at <location>", disables Save, and Open it jumps to the edit popup', async () => {
+    tplResult = () =>
+      Promise.resolve({
+        items: [rawRow({ po: '945', locationCode: 'ABONTARIO', arrivalDate: '2026-12-22' })],
+        locations: DEFAULT_TPL_LOCATIONS,
+      });
+    await boot();
+    switchToTpl();
+    click($('#tplAddEventBtn')!);
+    const poInput = $('#tplAddPo') as HTMLInputElement;
+    poInput.value = '945';
+    poInput.dispatchEvent(new Event('input', { bubbles: true }));
+    await vi.advanceTimersByTimeAsync(300);
+    const panelText = $('#tplAddPoInfo')!.textContent || '';
+    expect(panelText).toContain('945');
+    expect(panelText).toContain('Tue 12/22');
+    expect(panelText).toContain('AB Ontario, CA');
+    expect(($('#tplAddSave') as HTMLButtonElement).disabled).toBe(true);
+    expect(dbCalls.lookupPo).not.toHaveBeenCalled();
+
+    click($('#tplAddOpenExisting')!);
+    expect($('#tplAddOverlay')!.classList.contains('on')).toBe(false);
+    expect($('#tplEventOverlay')!.classList.contains('on')).toBe(true);
+  });
+
+  it('typing a PO found via lookupPo shows supplier/cases/lines/received/note', async () => {
+    lookupPoResult = () =>
+      Promise.resolve({
+        po: '99999',
+        supplier: 'Acme Co',
+        cases: 42,
+        lineCount: 3,
+        privateNote: 'Dock 7, call ahead',
+        arrivalDate: null,
+        received: false,
+        updatedAt: null,
+      });
+    await boot();
+    switchToTpl();
+    click($('#tplAddEventBtn')!);
+    const poInput = $('#tplAddPo') as HTMLInputElement;
+    poInput.value = '99999';
+    poInput.dispatchEvent(new Event('input', { bubbles: true }));
+    await vi.advanceTimersByTimeAsync(300);
+    expect(dbCalls.lookupPo).toHaveBeenCalledWith('99999');
+    const panelText = $('#tplAddPoInfo')!.textContent || '';
+    expect(panelText).toContain('Acme Co');
+    expect(panelText).toContain('42');
+    expect(panelText).toContain('3');
+    expect(panelText).toContain('Dock 7, call ahead');
+    expect(($('#tplAddSave') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('typing a PO with no lookup match (or no po_lookup table) shows the 5-min fallback and never blocks Save', async () => {
+    lookupPoResult = () => Promise.resolve(null);
+    await boot();
+    switchToTpl();
+    click($('#tplAddEventBtn')!);
+    const poInput = $('#tplAddPo') as HTMLInputElement;
+    poInput.value = '77777';
+    poInput.dispatchEvent(new Event('input', { bubbles: true }));
+    await vi.advanceTimersByTimeAsync(300);
+    expect($('#tplAddPoInfo')!.textContent || '').toContain('fills in within 5 min');
+    expect(($('#tplAddSave') as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+describe('3PL Inbound — Add event: save', () => {
+  it('a successful Save calls insertTplInbound with exactly the expected shape, renders the chip immediately, and closes the popup', async () => {
+    await boot();
+    switchToTpl();
+    click($('#tplAddEventBtn')!);
+    (($('#tplAddPo') as HTMLInputElement)).value = '99999';
+    (($('#tplAddLocation') as HTMLSelectElement)).value = 'TQL';
+    (($('#tplAddDate') as HTMLInputElement)).value = '2026-12-29';
+    click($('#tplAddSave')!);
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    expect(dbCalls.insertTplInbound).toHaveBeenCalledTimes(1);
+    const payload = dbCalls.insertTplInbound.mock.calls[0][0];
+    expect(payload).toEqual({
+      po: '99999',
+      locationCode: 'TQL',
+      arrivalDate: '2026-12-29',
+      type: 'tentative',
+      note: null,
+      updatedBy: 'Calendar',
+      updatedAt: expect.any(String),
+      manual: undefined,
+    });
+    expect($('#tplAddOverlay')!.classList.contains('on')).toBe(false);
+    expect($('[data-tplpo="99999"]')).toBeTruthy();
+  });
+
+  it('opening the popup and typing a PO makes zero write calls — lookupPo is a read, the only write is Save', async () => {
+    await boot();
+    switchToTpl();
+    click($('#tplAddEventBtn')!);
+    const poInput = $('#tplAddPo') as HTMLInputElement;
+    poInput.value = '88888';
+    poInput.dispatchEvent(new Event('input', { bubbles: true }));
+    await vi.advanceTimersByTimeAsync(300);
+    expect(dbCalls.lookupPo).toHaveBeenCalledWith('88888');
+    const { lookupPo, ...writeCalls } = dbCalls;
+    Object.values(writeCalls).forEach((fn) => expect(fn).not.toHaveBeenCalled());
   });
 });

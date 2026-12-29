@@ -109,6 +109,15 @@ export function stripLeadingZeros(po: string): string {
   return po.replace(/^0+(?=\d)/, '');
 }
 
+/**
+ * The add popup's PO# field: strip anything that isn't a digit (so "PO 950" / "PO950" both work),
+ * then strip leading zeros the same way the feed does, so a hand-typed PO always matches the feed's
+ * normalized form.
+ */
+export function normalizePoNumber(raw: string): string {
+  return stripLeadingZeros(raw.replace(/\D+/g, ''));
+}
+
 // ----- Legend / display helpers -----------------------------------------------------------
 
 export interface LocationStyle {
