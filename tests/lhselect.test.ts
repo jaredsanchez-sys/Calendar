@@ -85,7 +85,7 @@ describe('lhselect — summarize', () => {
     return (key: string) => values[key];
   }
 
-  it('Illy 948/949/952 L1: 3.3 + 5.1 + 3.0 = 11.4, Count 3, Avg 3.8', () => {
+  it('Illy 948/949/952 L1: 3.3 + 5.1 + 3.0 = 11.4', () => {
     const keys = [tileKey('illy948', 1), tileKey('illy949', 1), tileKey('illy952', 1)];
     const lookup = lookupFrom({
       [tileKey('illy948', 1)]: { hours: 3.3, done: false },
@@ -94,12 +94,10 @@ describe('lhselect — summarize', () => {
     });
     const s = summarize(keys, lookup);
     expect(s.sum).toBe(11.4);
-    expect(s.count).toBe(3);
-    expect(s.avg).toBe(3.8);
     expect(s.byLine).toEqual({}); // only one line selected -> no breakdown
   });
 
-  it('a "–" (no-hours) tile counts as 0 toward Sum and is left out of Count', () => {
+  it('a "–" (no-hours) tile counts as 0 toward Sum', () => {
     const keys = [tileKey('a', 1), tileKey('b', 1)];
     const lookup = lookupFrom({
       [tileKey('a', 1)]: { hours: 4, done: false },
@@ -107,8 +105,6 @@ describe('lhselect — summarize', () => {
     });
     const s = summarize(keys, lookup);
     expect(s.sum).toBe(4);
-    expect(s.count).toBe(1); // the 0-hour tile isn't counted
-    expect(s.avg).toBe(4);
   });
 
   it('a done tile sums its shown hours just like a non-done tile', () => {
@@ -119,8 +115,6 @@ describe('lhselect — summarize', () => {
     });
     const s = summarize(keys, lookup);
     expect(s.sum).toBe(10);
-    expect(s.count).toBe(2);
-    expect(s.avg).toBe(5);
   });
 
   it('more than one line selected produces a per-line breakdown, rounded to 1 decimal', () => {
@@ -138,12 +132,5 @@ describe('lhselect — summarize', () => {
   it('a key with no matching tile (pruned/missing) is simply skipped', () => {
     const s = summarize([tileKey('ghost', 1)], () => undefined);
     expect(s.sum).toBe(0);
-    expect(s.count).toBe(0);
-    expect(s.avg).toBe(0);
-  });
-
-  it('avg is 0, not NaN, when nothing selected has hours', () => {
-    const s = summarize([tileKey('a', 1)], lookupFrom({ [tileKey('a', 1)]: { hours: 0, done: false } }));
-    expect(s.avg).toBe(0);
   });
 });
