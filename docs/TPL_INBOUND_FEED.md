@@ -73,13 +73,12 @@ entry for it by hand.
 The app itself can insert a brand-new `tpl_inbound` row (the 3PL Inbound tab's "+ Add event",
 or clicking an empty day/lane cell) — PO#, location, arrival date, and Tentative/Confirmed only;
 there's no Received option in that popup. That insert leaves `sheet_arrival_date` and
-`sheet_location_code` NULL (never sets them), which is how the feed tells a hand-added row apart
-from one it created itself: a NULL `sheet_*` pair means "no shadow yet, the feed has never
-written this row" (same as the `existing === null` insert branch in `mergeFeedRow` above). The
-very next feed run that sees this PO therefore treats `arrival_date`/`location_code` as never
-having a shadow — the feed overwrites them with its resolved value and sets the shadow to match,
-same as any other first-time insert. In other words: once the feed catches up to a hand-added PO,
-it takes over `arrival_date`/`location_code` the hold rule's normal way: no special-casing needed.
+`sheet_location_code` NULL (never sets them). The feed reads NULL `sheet_location_code` as
+"hand-added": when such a PO later shows up in scope, the feed sets ONLY the `sheet_*` baselines
+and KEEPS the app's `arrival_date`/`location_code`; from then on the normal hold rule applies
+(the feed only overwrites when the source value changes from that baseline). For a hand-added PO
+that is out of scope but present in IN - PO Exp, the feed fills only the PO info fields
+(supplier, cases, line_count, private_note, received). Until then the row's `supplier` is `''`.
 
 ## po_lookup (supabase/15_po_lookup.sql) — read-only PO info for the add popup
 A second table, `po_lookup(po, supplier, cases, line_count, private_note, arrival_date,
