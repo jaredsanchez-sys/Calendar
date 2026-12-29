@@ -149,7 +149,12 @@ describe('matchEvent', () => {
 describe('poStatus — the full status table', () => {
   const now = laTime(2026, 11, 1, 7, 0);
 
-  it('Scrape items are always confirmed, no event needed', () => {
+  it('a Scrape with no date (Arrival unknown) is tentative + arrivalUnknown, not confirmed', () => {
+    const item = mkItem({ id: 's0', type: 'Scrape', date: null });
+    expect(poStatus(item, [], new Date())).toEqual({ status: 'tentative', effectiveArrival: null, arrivalUnknown: true });
+  });
+
+  it('dated Scrape items are always confirmed, no event needed', () => {
     const item = mkItem({ id: 's1', type: 'Scrape', date: laTime(2026, 11, 2, 7, 0).toISOString() });
     expect(poStatus(item, [], now)).toEqual({ status: 'confirmed', effectiveArrival: null });
   });
