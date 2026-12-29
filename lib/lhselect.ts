@@ -64,10 +64,6 @@ export interface TileValue {
 export interface SelectionSummary {
   /** Sum of the hours shown on selected tiles, rounded to 1 decimal. */
   sum: number;
-  /** Count of selected tiles that have hours > 0. */
-  count: number;
-  /** sum / count, rounded to 1 decimal; 0 when count is 0. */
-  avg: number;
   /** Per-line sum, present only when the selection spans more than one line. */
   byLine: Partial<Record<Line, number>>;
 }
@@ -75,12 +71,12 @@ export interface SelectionSummary {
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
 /**
- * Sum/count/avg/breakdown math for the Sum bar. `lookup` resolves a key to its tile's current
- * hours state; a key with no match (e.g. a tile that no longer exists) is skipped. Sums exactly
- * the number shown on each tile — done or not.
+ * Sum/breakdown math for the Sum bar. `lookup` resolves a key to its tile's current hours
+ * state; a key with no match (e.g. a tile that no longer exists) is skipped. Sums exactly the
+ * number shown on each tile — done or not.
  */
 export function summarize(keys: Iterable<SelKey>, lookup: (key: SelKey) => TileValue | undefined): SelectionSummary {
-  let sum = 0, count = 0;
+  let sum = 0;
   const lineRaw: Partial<Record<Line, number>> = {};
   const linesPresent = new Set<Line>();
   for (const key of keys) {
@@ -89,12 +85,11 @@ export function summarize(keys: Iterable<SelKey>, lookup: (key: SelKey) => TileV
     const { line } = parseTileKey(key);
     linesPresent.add(line);
     sum += v.hours;
-    if (v.hours > 0) count++;
     lineRaw[line] = (lineRaw[line] || 0) + v.hours;
   }
   const byLine: Partial<Record<Line, number>> = {};
   if (linesPresent.size > 1) {
     for (const l of linesPresent) byLine[l] = round1(lineRaw[l] || 0);
   }
-  return { sum: round1(sum), count, avg: count ? round1(sum / count) : 0, byLine };
+  return { sum: round1(sum), byLine };
 }

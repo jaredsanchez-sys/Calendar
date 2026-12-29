@@ -2013,12 +2013,15 @@ describe('Line Hours tab — drag-select hour tiles + Sum bar (lib/lhselect.ts)'
     expect(sumBar().style.display).toBe('none');
     drag([tile('illy948', 1), tile('illy949', 1), tile('illy952', 1)]);
     expect(sumBar().style.display).not.toBe('none');
-    expect(sumBar().textContent).toContain('Sum: 11.4 h');
-    expect(sumBar().textContent).toContain('Count: 3');
-    expect(sumBar().textContent).toMatch(/Avg: 3\.8 h/);
+    expect(sumBar().textContent).toBe('Sum: 11.4 h');
+    expect(sumBar().textContent).not.toContain('Count');
+    expect(sumBar().textContent).not.toContain('Avg');
     expect(tile('illy948', 1).classList.contains('lh-tile-sel')).toBe(true);
     expect(tile('illy949', 1).classList.contains('lh-tile-sel')).toBe(true);
     expect(tile('illy952', 1).classList.contains('lh-tile-sel')).toBe(true);
+    const sumEl = sumBar().querySelector('.lh-sum-solo') as HTMLElement;
+    expect(sumEl).toBeTruthy();
+    expect(sumEl.style.getPropertyValue('--c')).toBe('var(--lh1)');
   });
 
   it('a drag that starts on the hours number itself selects all 3 tiles, the same as one starting on the padding', async () => {
@@ -2031,8 +2034,7 @@ describe('Line Hours tab — drag-select hour tiles + Sum bar (lib/lhselect.ts)'
     tile('illy952', 1).dispatchEvent(new MouseEvent('mouseover', { bubbles: true, buttons: 1, clientX: 0, clientY: 50 }));
     tile('illy952', 1).dispatchEvent(new MouseEvent('mousemove', { bubbles: true, buttons: 1, clientX: 0, clientY: 50 }));
     tile('illy952', 1).dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
-    expect(sumBar().textContent).toContain('Sum: 11.4 h');
-    expect(sumBar().textContent).toContain('Count: 3');
+    expect(sumBar().textContent).toBe('Sum: 11.4 h');
     expect(tile('illy948', 1).classList.contains('lh-tile-sel')).toBe(true);
     expect(tile('illy949', 1).classList.contains('lh-tile-sel')).toBe(true);
     expect(tile('illy952', 1).classList.contains('lh-tile-sel')).toBe(true);
@@ -2069,13 +2071,18 @@ describe('Line Hours tab — drag-select hour tiles + Sum bar (lib/lhselect.ts)'
     for (const fn of Object.values(dbCalls)) expect(fn).not.toHaveBeenCalled();
   });
 
-  it('a selection spanning several lines shows a per-line breakdown', async () => {
+  it('a selection spanning several lines shows a per-line breakdown, color-coded by line', async () => {
     lineHoursResult = () => Promise.resolve(seedThreeIlly());
     await boot();
     switchToLineHours();
     drag([tile('illy948', 1), tile('illy948', 2)]); // one row, L1 + L2 — rectangle covers both lines
-    expect(sumBar().textContent).toContain('L1 3.3');
-    expect(sumBar().textContent).toContain('L2 42.1');
+    expect(sumBar().textContent).toBe('Sum: 45.4 h · L1 3.3 · L2 42.1');
+    expect(sumBar().textContent).not.toContain('Count');
+    expect(sumBar().textContent).not.toContain('Avg');
+    const parts = Array.from(sumBar().querySelectorAll('.lh-sum-ln')) as HTMLElement[];
+    expect(parts.map((p) => p.textContent)).toEqual(['L1 3.3', 'L2 42.1']);
+    expect(parts[0].style.getPropertyValue('--c')).toBe('var(--lh1)');
+    expect(parts[1].style.getPropertyValue('--c')).toBe('var(--lh2)');
   });
 
   it('Cmd/Ctrl-click toggles a tile on and off', async () => {
@@ -2113,8 +2120,8 @@ describe('Line Hours tab — drag-select hour tiles + Sum bar (lib/lhselect.ts)'
     await boot();
     switchToLineHours();
     drag([tile('d1', 1), tile('d1', 2)]);
-    expect(sumBar().textContent).toContain('Sum: 6.0 h');
-    expect(sumBar().textContent).toContain('Count: 2');
+    expect(sumBar().textContent).toBe('Sum: 6.0 h · L1 4.0 · L2 2.0');
+    expect(sumBar().textContent).not.toContain('Count');
     expect(sumBar().textContent).not.toContain('done not counted');
   });
 

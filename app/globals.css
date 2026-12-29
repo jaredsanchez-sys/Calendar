@@ -243,6 +243,9 @@
   td.lhw-h.lh-tile-sel .lhw-chip{background:color-mix(in srgb,var(--accent) 28%,transparent)}
   body.lh-no-select{user-select:none}
   .lh-sumbar{position:fixed;right:18px;bottom:18px;z-index:40;background:var(--surface);border:1px solid var(--accent);border-radius:var(--radius);padding:10px 16px;font-size:13px;font-weight:600;color:var(--txt);box-shadow:0 4px 18px rgba(0,0,0,.35);font-variant-numeric:tabular-nums}
+  .lh-sumbar .lh-sum-solo{color:var(--c)}
+  .lh-sumbar .lh-sum-ln{display:inline-flex;align-items:center;gap:5px;color:var(--c)}
+  .lh-sumbar .lh-sum-ln::before{content:'';width:8px;height:8px;border-radius:50%;background:var(--c)}
 
   @media (max-width:760px){
     #lhItemsTbl input,#lhItemsTbl select{min-width:0}

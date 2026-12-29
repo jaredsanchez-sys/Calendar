@@ -2754,8 +2754,25 @@ function lhRenderSumBar(lookup){
   if(!lhSelected.size){bar.style.display='none';bar.textContent='';return;}
   const s=LHSEL.summarize(lhSelected,k=>lookup.get(k));
   const lines=Object.keys(s.byLine).map(Number).sort((a,b)=>a-b);
-  const breakdown=lines.length>1?' · '+lines.map(ln=>`L${ln} ${s.byLine[ln].toFixed(1)}`).join(' · '):'';
-  bar.textContent=`Sum: ${s.sum.toFixed(1)} h · Count: ${s.count} · Avg: ${s.avg.toFixed(1)} h${breakdown}`;
+  bar.textContent='';
+  const sumEl=document.createElement('span');
+  if(lines.length===0){
+    // Only one line is selected (summarize only fills byLine when >1 lines are present) —
+    // color the Sum itself in that line's color.
+    const soloLine=LHSEL.parseTileKey(lhSelected.values().next().value).line;
+    sumEl.classList.add('lh-sum-solo');
+    sumEl.style.setProperty('--c',`var(--lh${soloLine})`);
+  }
+  sumEl.textContent=`Sum: ${s.sum.toFixed(1)} h`;
+  bar.appendChild(sumEl);
+  for(const ln of lines){
+    bar.appendChild(document.createTextNode(' · '));
+    const part=document.createElement('span');
+    part.className='lh-sum-ln';
+    part.style.setProperty('--c',`var(--lh${ln})`);
+    part.textContent=`L${ln} ${s.byLine[ln].toFixed(1)}`;
+    bar.appendChild(part);
+  }
   bar.style.display='';
 }
 // Re-applies the highlight + Sum bar after every Line Hours render, dropping any selected key

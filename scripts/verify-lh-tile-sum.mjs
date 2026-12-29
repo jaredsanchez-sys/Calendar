@@ -125,7 +125,10 @@ async function run() {
   await page.waitForTimeout(100);
   const sumBarText1 = (await page.locator('#lhSumBar').innerText()).trim();
   console.log(`drag L1 of 3 rows: Sum bar = "${sumBarText1}"`);
-  assertTrue(sumBarText1 === 'Sum: 11.4 h · Count: 3 · Avg: 3.8 h', `Sum bar reads exactly the spec example (got "${sumBarText1}")`);
+  assertTrue(sumBarText1 === 'Sum: 11.4 h', `Sum bar reads exactly the spec example (got "${sumBarText1}")`);
+  assertTrue(!/Count|Avg/.test(sumBarText1), `Sum bar has no Count/Avg clutter (got "${sumBarText1}")`);
+  const soloColor1 = await page.locator('#lhSumBar .lh-sum-solo').evaluate((el) => el.style.getPropertyValue('--c'));
+  assertTrue(soloColor1 === 'var(--lh1)', `single-line Sum is colored in L1's color (got "${soloColor1}")`);
   assertTrue(await tile(page, 'illy948', 1).evaluate((el) => el.classList.contains('lh-tile-sel')), 'illy948 L1 is highlighted');
   assertTrue(await tile(page, 'illy949', 1).evaluate((el) => el.classList.contains('lh-tile-sel')), 'illy949 L1 is highlighted');
   assertTrue(await tile(page, 'illy952', 1).evaluate((el) => el.classList.contains('lh-tile-sel')), 'illy952 L1 is highlighted');
@@ -139,7 +142,9 @@ async function run() {
   await page.waitForTimeout(100);
   const sumBarText2 = (await page.locator('#lhSumBar').innerText()).trim();
   console.log(`drag spanning L1-L2 x 2 rows: Sum bar = "${sumBarText2}"`);
-  assertTrue(sumBarText2 === 'Sum: 50.5 h · Count: 3 · Avg: 16.8 h · L1 8.4 · L2 42.1', `Sum bar shows the per-line breakdown (got "${sumBarText2}")`);
+  assertTrue(sumBarText2 === 'Sum: 50.5 h · L1 8.4 · L2 42.1', `Sum bar shows the per-line breakdown (got "${sumBarText2}")`);
+  const lineColors2 = await page.locator('#lhSumBar .lh-sum-ln').evaluateAll((els) => els.map((el) => el.style.getPropertyValue('--c')));
+  assertTrue(JSON.stringify(lineColors2) === JSON.stringify(['var(--lh1)', 'var(--lh2)']), `breakdown spans carry their line's --lhN color (got ${JSON.stringify(lineColors2)})`);
   await shot(page, '02-breakdown.png');
   await page.keyboard.press('Escape');
   await page.waitForTimeout(100);
@@ -149,7 +154,7 @@ async function run() {
   await page.waitForTimeout(100);
   const sumBarText3 = (await page.locator('#lhSumBar').innerText()).trim();
   console.log(`drag including a done tile: Sum bar = "${sumBarText3}"`);
-  assertTrue(sumBarText3 === 'Sum: 17.4 h · Count: 4 · Avg: 4.4 h', `Sum bar sums the done tile's shown hours like any other (got "${sumBarText3}")`);
+  assertTrue(sumBarText3 === 'Sum: 17.4 h', `Sum bar sums the done tile's shown hours like any other (got "${sumBarText3}")`);
   await shot(page, '03-done-tile.png');
 
   // ----- Dark theme (app is dark-only; colorScheme:'dark' context already applied throughout) -----
@@ -170,7 +175,7 @@ async function run() {
   await page.waitForTimeout(100);
   const sumBarText4 = (await page.locator('#lhSumBar').innerText()).trim();
   console.log(`drag starting on the hours number: Sum bar = "${sumBarText4}"`);
-  assertTrue(sumBarText4 === 'Sum: 8.4 h · Count: 2 · Avg: 4.2 h', `Sum bar reflects a drag that started on the hours number (got "${sumBarText4}")`);
+  assertTrue(sumBarText4 === 'Sum: 8.4 h', `Sum bar reflects a drag that started on the hours number (got "${sumBarText4}")`);
   assertTrue(writeLog.length === 0, `0 writes for a drag that started on the hours number (got ${writeLog.length})`);
   await shot(page, '05-drag-from-number.png');
   await page.keyboard.press('Escape');
