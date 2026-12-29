@@ -26,7 +26,7 @@ const now = new Date('2026-12-29T12:00:00.000Z');
 
 // Illy 948/949/952: the exact example from the task spec (L1 3.3 + 5.1 + 3.0 = 11.4h). Illy 948
 // also carries L2 hours so one row alone exercises the multi-line breakdown. EA 900 is Done on
-// L1, to exercise the "(N done not counted)" note.
+// L1, to exercise that a done tile's shown hours still sum like any other tile.
 const items = [
   { id: 'illy948', name: 'Illy 948', type: 'Current', date: null, l1: 3.3, l2: 42.1, l3: 0, l4: 0, priority: false, done_l1: false, done_l2: false, done_l3: false, done_l4: false, updated_by: 'Jared', updated_at: now.toISOString(), note: null, sort_order: 0, po_status: null },
   { id: 'illy949', name: 'Illy 949', type: 'Current', date: null, l1: 5.1, l2: 0, l3: 0, l4: 0, priority: false, done_l1: false, done_l2: false, done_l3: false, done_l4: false, updated_by: 'Jared', updated_at: now.toISOString(), note: null, sort_order: 1, po_status: null },
@@ -149,7 +149,7 @@ async function run() {
   await page.waitForTimeout(100);
   const sumBarText3 = (await page.locator('#lhSumBar').innerText()).trim();
   console.log(`drag including a done tile: Sum bar = "${sumBarText3}"`);
-  assertTrue(sumBarText3 === 'Sum: 11.4 h · Count: 3 · Avg: 3.8 h (1 done not counted)', `Sum bar excludes the done tile and notes it (got "${sumBarText3}")`);
+  assertTrue(sumBarText3 === 'Sum: 17.4 h · Count: 4 · Avg: 4.4 h', `Sum bar sums the done tile's shown hours like any other (got "${sumBarText3}")`);
   await shot(page, '03-done-tile.png');
 
   // ----- Dark theme (app is dark-only; colorScheme:'dark' context already applied throughout) -----

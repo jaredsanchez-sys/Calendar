@@ -62,26 +62,25 @@ export interface TileValue {
 }
 
 export interface SelectionSummary {
-  /** Sum of hours over selected, non-done tiles, rounded to 1 decimal. */
+  /** Sum of the hours shown on selected tiles, rounded to 1 decimal. */
   sum: number;
-  /** Count of selected, non-done tiles that have hours > 0. */
+  /** Count of selected tiles that have hours > 0. */
   count: number;
   /** sum / count, rounded to 1 decimal; 0 when count is 0. */
   avg: number;
-  /** Per-line sum (non-done tiles), present only when the selection spans more than one line. */
+  /** Per-line sum, present only when the selection spans more than one line. */
   byLine: Partial<Record<Line, number>>;
-  /** Number of selected tiles that are marked Done — excluded from sum/count/avg. */
-  doneCount: number;
 }
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
 /**
  * Sum/count/avg/breakdown math for the Sum bar. `lookup` resolves a key to its tile's current
- * hours/done state; a key with no match (e.g. a tile that no longer exists) is skipped.
+ * hours state; a key with no match (e.g. a tile that no longer exists) is skipped. Sums exactly
+ * the number shown on each tile — done or not.
  */
 export function summarize(keys: Iterable<SelKey>, lookup: (key: SelKey) => TileValue | undefined): SelectionSummary {
-  let sum = 0, count = 0, doneCount = 0;
+  let sum = 0, count = 0;
   const lineRaw: Partial<Record<Line, number>> = {};
   const linesPresent = new Set<Line>();
   for (const key of keys) {
@@ -89,7 +88,6 @@ export function summarize(keys: Iterable<SelKey>, lookup: (key: SelKey) => TileV
     if (!v) continue;
     const { line } = parseTileKey(key);
     linesPresent.add(line);
-    if (v.done) { doneCount++; continue; }
     sum += v.hours;
     if (v.hours > 0) count++;
     lineRaw[line] = (lineRaw[line] || 0) + v.hours;
@@ -98,5 +96,5 @@ export function summarize(keys: Iterable<SelKey>, lookup: (key: SelKey) => TileV
   if (linesPresent.size > 1) {
     for (const l of linesPresent) byLine[l] = round1(lineRaw[l] || 0);
   }
-  return { sum: round1(sum), count, avg: count ? round1(sum / count) : 0, byLine, doneCount };
+  return { sum: round1(sum), count, avg: count ? round1(sum / count) : 0, byLine };
 }

@@ -2056,7 +2056,7 @@ describe('Line Hours tab — drag-select hour tiles + Sum bar (lib/lhselect.ts)'
     expect(sumBar().textContent).toContain('Sum: 11.4 h');
   });
 
-  it('a selection including a done tile shows the "done not counted" note and excludes its hours', async () => {
+  it('a selection including a done tile sums that tile\'s shown hours like any other', async () => {
     lineHoursResult = () =>
       Promise.resolve({
         items: [mkItem({ id: 'd1', name: 'EA 757', hours: { 1: 4, 2: 2 }, done: { 2: true } })],
@@ -2065,9 +2065,9 @@ describe('Line Hours tab — drag-select hour tiles + Sum bar (lib/lhselect.ts)'
     await boot();
     switchToLineHours();
     drag([tile('d1', 1), tile('d1', 2)]);
-    expect(sumBar().textContent).toContain('Sum: 4.0 h');
-    expect(sumBar().textContent).toContain('Count: 1');
-    expect(sumBar().textContent).toContain('(1 done not counted)');
+    expect(sumBar().textContent).toContain('Sum: 6.0 h');
+    expect(sumBar().textContent).toContain('Count: 2');
+    expect(sumBar().textContent).not.toContain('done not counted');
   });
 
   it('Esc clears the selection and hides the bar', async () => {

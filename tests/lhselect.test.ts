@@ -97,7 +97,6 @@ describe('lhselect — summarize', () => {
     expect(s.count).toBe(3);
     expect(s.avg).toBe(3.8);
     expect(s.byLine).toEqual({}); // only one line selected -> no breakdown
-    expect(s.doneCount).toBe(0);
   });
 
   it('a "–" (no-hours) tile counts as 0 toward Sum and is left out of Count', () => {
@@ -112,17 +111,16 @@ describe('lhselect — summarize', () => {
     expect(s.avg).toBe(4);
   });
 
-  it('done tiles are left out of sum/count/avg and counted as "done not counted"', () => {
+  it('a done tile sums its shown hours just like a non-done tile', () => {
     const keys = [tileKey('a', 1), tileKey('b', 1)];
     const lookup = lookupFrom({
       [tileKey('a', 1)]: { hours: 4, done: false },
       [tileKey('b', 1)]: { hours: 6, done: true },
     });
     const s = summarize(keys, lookup);
-    expect(s.sum).toBe(4);
-    expect(s.count).toBe(1);
-    expect(s.avg).toBe(4);
-    expect(s.doneCount).toBe(1);
+    expect(s.sum).toBe(10);
+    expect(s.count).toBe(2);
+    expect(s.avg).toBe(5);
   });
 
   it('more than one line selected produces a per-line breakdown, rounded to 1 decimal', () => {
@@ -142,7 +140,6 @@ describe('lhselect — summarize', () => {
     expect(s.sum).toBe(0);
     expect(s.count).toBe(0);
     expect(s.avg).toBe(0);
-    expect(s.doneCount).toBe(0);
   });
 
   it('avg is 0, not NaN, when nothing selected has hours', () => {

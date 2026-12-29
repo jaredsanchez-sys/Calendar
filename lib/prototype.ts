@@ -2754,8 +2754,7 @@ function lhRenderSumBar(lookup){
   const s=LHSEL.summarize(lhSelected,k=>lookup.get(k));
   const lines=Object.keys(s.byLine).map(Number).sort((a,b)=>a-b);
   const breakdown=lines.length>1?' · '+lines.map(ln=>`L${ln} ${s.byLine[ln].toFixed(1)}`).join(' · '):'';
-  const doneNote=s.doneCount>0?` (${s.doneCount} done not counted)`:'';
-  bar.textContent=`Sum: ${s.sum.toFixed(1)} h · Count: ${s.count} · Avg: ${s.avg.toFixed(1)} h${breakdown}${doneNote}`;
+  bar.textContent=`Sum: ${s.sum.toFixed(1)} h · Count: ${s.count} · Avg: ${s.avg.toFixed(1)} h${breakdown}`;
   bar.style.display='';
 }
 // Re-applies the highlight + Sum bar after every Line Hours render, dropping any selected key
