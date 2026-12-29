@@ -242,9 +242,25 @@ function stripPoPrefix(q: string): string {
   return q.replace(/^\s*(?:po\s*|#\s*)/i, '').trim();
 }
 
+// Every field except the PO number matches only at the start of a word, so "ont" finds "ONT dock"
+// or "to ONT" but not "front" or "Montreal" — a query landing mid-word is too noisy to be useful.
+// `q` is already lowercased by the caller; "start of word" means the match is at index 0 or the
+// preceding character isn't alphanumeric.
+function matchesWordStart(haystack: string | null | undefined, q: string): boolean {
+  const h = searchText(haystack);
+  let idx = h.indexOf(q);
+  while (idx !== -1) {
+    const prev = idx === 0 ? '' : h[idx - 1];
+    if (!/[a-z0-9]/i.test(prev)) return true;
+    idx = h.indexOf(q, idx + 1);
+  }
+  return false;
+}
+
 /**
- * Whether one 3PL row matches a free-text query: PO number (partial match, a leading "PO"/"#"
- * ignored), supplier, location code/badge/name, or private note (including truck text).
+ * Whether one 3PL row matches a free-text query: PO number (partial match anywhere, a leading
+ * "PO"/"#" ignored), supplier, location code/badge/name, or private note (including truck text) —
+ * the latter four matched only at the start of a word.
  */
 export function tplItemMatchesSearch(
   item: TplSearchItem,
@@ -255,11 +271,11 @@ export function tplItemMatchesSearch(
   if (!q) return true;
   const poQuery = stripPoPrefix(q);
   if (poQuery && searchText(item.po).includes(poQuery)) return true;
-  if (searchText(item.supplier).includes(q)) return true;
+  if (matchesWordStart(item.supplier, q)) return true;
   const loc = item.locationCode ? locations.find((l) => l.code === item.locationCode) : undefined;
-  if (loc && (searchText(loc.code).includes(q) || searchText(loc.badge).includes(q) || searchText(loc.name).includes(q))) return true;
-  if (!loc && item.locationCode && searchText(item.locationCode).includes(q)) return true;
-  if (searchText(item.privateNote).includes(q)) return true;
+  if (loc && (matchesWordStart(loc.code, q) || matchesWordStart(loc.badge, q) || matchesWordStart(loc.name, q))) return true;
+  if (!loc && item.locationCode && matchesWordStart(item.locationCode, q)) return true;
+  if (matchesWordStart(item.privateNote, q)) return true;
   return false;
 }
 

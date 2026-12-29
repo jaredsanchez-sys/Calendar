@@ -163,6 +163,7 @@ let tplAddLookupTimer=null;   // debounce handle for the ~300ms-after-typing PO-
 let tplAddLookupSeq=0;        // guards a slow lookupPo() response against a PO# typed after it fired
 // Free-text search (TASK.md): view-only filter, never persisted — a reload always starts empty.
 let tplFilter={q:''};
+let tplResultsDismissed=false;  // outside click hid the dropdown without clearing the query
 // ===== Duplicate-PO flag (TASK.md: a PO shouldn't be on both the ARC calendar and 3PL Inbound) =====
 // Pure matching lives in lib/dupo.ts; recomputed from the live `events`/`tplItems` arrays on every
 // renderAll() so the flag disappears the moment either side is fixed — no persisted state, no writes.
@@ -3046,7 +3047,7 @@ function tplFindChipEl(po){
 function renderTplSearchResults(){
   const el=$('#tplSearchResults'); if(!el)return;
   const q=tplFilter.q;
-  if(!q){el.style.display='none';el.innerHTML='';return;}
+  if(!q||tplResultsDismissed){el.style.display='none';el.innerHTML='';return;}
   el.style.display='';
   const matches=tplSearchMatches().slice().sort((a,b)=>(a.arrivalDate||'').localeCompare(b.arrivalDate||''));
   const rows=matches.slice(0,50);
@@ -3071,6 +3072,7 @@ function tplSyncSearchClearBtn(){
 }
 function tplClearSearch(){
   tplFilter.q='';
+  tplResultsDismissed=false;
   const input=$('#tplSearch'); if(input)input.value='';
   tplSyncSearchClearBtn();
   renderTplCalendar();
@@ -3091,16 +3093,34 @@ function tplJumpToResult(po){
 }
 $('#tplSearch')?.addEventListener('input',e=>{
   tplFilter.q=e.target.value.trim();
+  tplResultsDismissed=false;  // typing always reopens the dropdown
   tplSyncSearchClearBtn();
   renderTplCalendar();
-});
-$('#tplSearch')?.addEventListener('keydown',e=>{
-  if(e.key==='Escape')tplClearSearch();
 });
 $('#tplSearchClear')?.addEventListener('click',tplClearSearch);
 $('#tplSearchResults')?.addEventListener('click',e=>{
   const row=e.target.closest('[data-tplsearch-po]'); if(!row)return;
   tplJumpToResult(row.dataset.tplsearchPo);
+});
+// A mousedown outside the search box/dropdown closes the dropdown but keeps the typed text
+// (the chip filter on the grid is unaffected — it reads tplFilter.q directly, not this flag).
+document.addEventListener('mousedown',e=>{
+  if(!tplFilter.q||tplResultsDismissed)return;
+  if(e.target.closest('#tplSearchWrap'))return;
+  tplResultsDismissed=true;
+  renderTplSearchResults();
+});
+// Esc on the 3PL Inbound tab (TASK.md): a popup open takes priority over the search box — closing
+// it reuses the same close function its own Cancel/✕ does, so a dirty form is discarded exactly as
+// clicking Cancel would discard it today, never saved. Only once no popup is open does Esc fall
+// through to clearing the search box, same as before. Gated on the active tab so this never steals
+// Esc from Line Hours' own handler (which clears its tile selection) when that tab is active.
+document.addEventListener('keydown',e=>{
+  if(e.key!=='Escape')return;
+  if(!$('#panel-tpl')?.classList.contains('on'))return;
+  if($('#tplEventOverlay')?.classList.contains('on')){tplCloseEvent();return;}
+  if($('#tplAddOverlay')?.classList.contains('on')){tplAddClose();return;}
+  if(tplFilter.q)tplClearSearch();
 });
 function tplShiftPeriod(dir){
   if(tplView==='month')tplRef=new Date(tplRef.getFullYear(),tplRef.getMonth()+dir,1);
