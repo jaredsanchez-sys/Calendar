@@ -3,6 +3,7 @@ import * as db from './db';
 import * as tpole from './tentpole';
 import * as LH from './linehours';
 import * as LHPO from './poconfirm';
+import * as LHSEL from './lhselect';
 import * as TPL from './tplinbound';
 import * as DUPO from './dupo';
 import { planDateWriteThrough } from './eventsync';
@@ -139,6 +140,10 @@ let lhPoStatusMissing=false;
 // Same idea for supabase/09_hold_until.sql — true once a loaded row lacks the hold_until key,
 // or a hold save had to retry (really: fail) without it.
 let lhHoldMissing=false;
+// ===== Drag-select hour tiles + Sum bar (view-only — no Supabase writes) =====
+let lhSelected=new Set();       // Set<LHSEL.SelKey>, keys are `${itemId}:${line}`
+let lhSelAnchor=null;           // {itemId,line} — the last plain-clicked/drag-started tile; shift-click extends from here
+let lhDragging=false;
 
 // ===== 3PL Inbound tab state (separate tables — supabase/12_tpl_inbound.sql) =====
 // Edit access same as the rest of the app (not admin-gated) — spec has no admin/viewer split
@@ -1700,7 +1705,7 @@ function renderLineHoursItems(){
     const upd=it.updatedAt?`Updated ${escH(lhFmtDate(new Date(it.updatedAt)))}${it.updatedBy?' · '+escH(it.updatedBy):''}`:'';
     const cells=[1,2,3,4].map(l=>{
       const h=hrs(it,l), d=isDoneL(it,l);
-      return `<td class="lhw-h${h?'':' lhw-zero'}${d?' lhw-done':''}" style="--c:var(--lh${l})"><div class="lhw-chip"><span class="lhw-ln">L${l}</span>
+      return `<td class="lhw-h${h?'':' lhw-zero'}${d?' lhw-done':''}" style="--c:var(--lh${l})" data-lh-line="${l}"><div class="lhw-chip"><span class="lhw-ln">L${l}</span>
         <input type="number" step="0.25" min="0" data-lh-hrs="${l}" value="${h||''}" placeholder="–" aria-label="Line ${l} hours">
         <label class="lhw-dbtn" title="${d?'Done — untick to put the hours back':'Mark line '+l+' done'}"><input type="checkbox" data-lh-done="${l}" ${d?'checked':''}><span>${d?'✓ Done':'Done'}</span></label>
       </div></td>`;}).join('');
@@ -1753,6 +1758,7 @@ function renderLineHoursItems(){
   tbl.innerHTML=html;
   enableFloorDrag();
   lhGrowAllNames();
+  lhRenderSelection();
 }
 // ===== Line Hours archive (supabase/13_lh_archive.sql) =====
 // Search matches name, note and any parsed PO number — all plain substring matches, case-insensitive.
@@ -2573,7 +2579,7 @@ $('#lhSummaries')?.addEventListener('click',e=>{
   e.stopPropagation(); lhOpenPop(Number(c.dataset.lhLine));
 });
 $('#lhFocusBar')?.addEventListener('click',e=>{if(e.target.closest('[data-lh-unfocus]'))lhClearFocus();});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){lhClosePop();lhClearFocus();}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){lhClosePop();lhClearFocus();lhClearSelection();}});
 $('#lhfType')?.addEventListener('change',lhSyncModalType);
 $('#lhfUnknown')?.addEventListener('change',lhSyncModalType);
 $('#lhfDate')?.addEventListener('input',lhSyncModalType);
@@ -2720,6 +2726,98 @@ $('#lhItemsTbl')?.addEventListener('click',e=>{
     void db.upsertLineHoursItem(newItem, newItem.sortOrder??(lhItems.length-1));
     renderLineHoursItems();renderLineHoursCalendar();
   }
+});
+
+// ===== Drag-select hour tiles + Excel-style Sum bar (view only — never writes) =====
+// Pure rectangle/toggle/sum math lives in lib/lhselect.ts; everything here is DOM wiring:
+// which tile a pointer event landed on, painting the highlight class, and the bar's text.
+function lhRowOrder(){return Array.from($$('#lhItemsTbl tr.lhrow')).map(tr=>tr.dataset.id);}
+function lhTileFromEl(el){
+  const td=el&&el.closest&&el.closest('td.lhw-h[data-lh-line]'); if(!td)return null;
+  const tr=td.closest('tr.lhrow'); if(!tr)return null;
+  return {itemId:tr.dataset.id,line:Number(td.dataset.lhLine)};
+}
+function lhTileLookup(){
+  const m=new Map();
+  $$('#lhItemsTbl td.lhw-h[data-lh-line]').forEach(td=>{
+    const tr=td.closest('tr.lhrow'); if(!tr)return;
+    const key=LHSEL.tileKey(tr.dataset.id,Number(td.dataset.lhLine));
+    const hrsInput=td.querySelector('[data-lh-hrs]');
+    const doneInput=td.querySelector('[data-lh-done]');
+    m.set(key,{hours:hrsInput?(parseFloat(hrsInput.value)||0):0,done:!!(doneInput&&doneInput.checked)});
+  });
+  return m;
+}
+function lhRenderSumBar(lookup){
+  const bar=$('#lhSumBar'); if(!bar)return;
+  if(!lhSelected.size){bar.style.display='none';bar.textContent='';return;}
+  const s=LHSEL.summarize(lhSelected,k=>lookup.get(k));
+  const lines=Object.keys(s.byLine).map(Number).sort((a,b)=>a-b);
+  const breakdown=lines.length>1?' · '+lines.map(ln=>`L${ln} ${s.byLine[ln].toFixed(1)}`).join(' · '):'';
+  const doneNote=s.doneCount>0?` (${s.doneCount} done not counted)`:'';
+  bar.textContent=`Sum: ${s.sum.toFixed(1)} h · Count: ${s.count} · Avg: ${s.avg.toFixed(1)} h${breakdown}${doneNote}`;
+  bar.style.display='';
+}
+// Re-applies the highlight + Sum bar after every Line Hours render, dropping any selected key
+// whose tile no longer exists (renderLineHoursItems rebuilds the whole table each time).
+function lhRenderSelection(){
+  const lookup=lhTileLookup();
+  lhSelected=LHSEL.pruneSelection(lhSelected,new Set(lookup.keys()));
+  $$('#lhItemsTbl td.lhw-h[data-lh-line]').forEach(td=>{
+    const tr=td.closest('tr.lhrow'); if(!tr)return;
+    const key=LHSEL.tileKey(tr.dataset.id,Number(td.dataset.lhLine));
+    td.classList.toggle('lh-tile-sel',lhSelected.has(key));
+  });
+  lhRenderSumBar(lookup);
+}
+function lhClearSelection(){
+  if(!lhSelected.size)return;
+  lhSelected=new Set();lhSelAnchor=null;
+  lhRenderSelection();
+}
+$('#lhItemsTbl')?.addEventListener('mousedown',e=>{
+  // Never starts a selection from an input/select/textarea/button/link or the Done label —
+  // those keep working exactly as before, and get no preventDefault from us.
+  if(e.target.closest('input,select,textarea,button,a,label'))return;
+  const tile=lhTileFromEl(e.target); if(!tile)return;
+  e.preventDefault(); // blocks native text-selection drag across the table
+  if(e.metaKey||e.ctrlKey){
+    lhSelected=LHSEL.toggleKey(lhSelected,LHSEL.tileKey(tile.itemId,tile.line));
+    lhSelAnchor=tile;
+    lhRenderSelection();
+    return;
+  }
+  if(e.shiftKey&&lhSelAnchor){
+    lhSelected=new Set(LHSEL.rectKeys(lhRowOrder(),lhSelAnchor,tile));
+    lhRenderSelection();
+    return;
+  }
+  // Plain mousedown: starts a drag rectangle anchored here. A mouseup with no movement in
+  // between just leaves this single tile selected — the "plain click selects one tile" case.
+  lhSelAnchor=tile;
+  lhDragging=true;
+  document.body.classList.add('lh-no-select');
+  lhSelected=new Set(LHSEL.rectKeys(lhRowOrder(),tile,tile));
+  lhRenderSelection();
+});
+function lhDragOver(e){
+  if(!lhDragging||!lhSelAnchor)return;
+  const tile=lhTileFromEl(e.target); if(!tile)return;
+  lhSelected=new Set(LHSEL.rectKeys(lhRowOrder(),lhSelAnchor,tile));
+  lhRenderSelection();
+}
+document.addEventListener('mouseover',lhDragOver);
+document.addEventListener('mousemove',lhDragOver);
+document.addEventListener('mouseup',()=>{
+  if(!lhDragging)return;
+  lhDragging=false;
+  document.body.classList.remove('lh-no-select');
+});
+// Esc (see the keydown listener above) and a mousedown outside the tiles/Sum bar both clear.
+document.addEventListener('mousedown',e=>{
+  if(!lhSelected.size)return;
+  if(e.target.closest('#lhSumBar,td.lhw-h,input,select,textarea,button,a,label'))return;
+  lhClearSelection();
 });
 
 // ===== 3PL Inbound tab =====

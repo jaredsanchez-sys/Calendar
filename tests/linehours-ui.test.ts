@@ -1967,3 +1967,189 @@ describe('Line Hours tab — Archive (supabase/13_lh_archive.sql)', () => {
     expect(writeText).toHaveBeenCalledWith('called vendor, PO 941');
   });
 });
+
+describe('Line Hours tab — drag-select hour tiles + Sum bar (lib/lhselect.ts)', () => {
+  function mkItem(over: Record<string, unknown> & { id: string; name: string; hours: Record<number, number> }) {
+    return {
+      type: 'PO',
+      date: null,
+      priority: false,
+      done: {},
+      updatedAt: '2026-11-15T12:00:00.000Z',
+      updatedBy: 'Jared',
+      note: '',
+      ...over,
+    };
+  }
+
+  // Illy 948/949/952 — the example in TASK.md: L1 3.3 + 5.1 + 3.0 = 11.4.
+  function seedThreeIlly() {
+    return {
+      items: [
+        mkItem({ id: 'illy948', name: 'Illy 948', hours: { 1: 3.3, 2: 42.1 } }),
+        mkItem({ id: 'illy949', name: 'Illy 949', hours: { 1: 5.1 } }),
+        mkItem({ id: 'illy952', name: 'Illy 952', hours: { 1: 3.0 } }),
+      ],
+      people: ['Jared'],
+    };
+  }
+
+  const tile = (itemId: string, line: number) => $(`tr.lhrow[data-id="${itemId}"] td.lhw-h[data-lh-line="${line}"]`)!;
+  const sumBar = () => $('#lhSumBar') as HTMLElement;
+
+  function drag(cells: HTMLElement[]) {
+    cells[0].dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    for (const c of cells.slice(1)) {
+      c.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+      c.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
+    }
+    cells[cells.length - 1].dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+  }
+
+  it('dragging across L1 of 3 rows shows Sum: 11.4 h for 3.3/5.1/3.0', async () => {
+    lineHoursResult = () => Promise.resolve(seedThreeIlly());
+    await boot();
+    switchToLineHours();
+    expect(sumBar().style.display).toBe('none');
+    drag([tile('illy948', 1), tile('illy949', 1), tile('illy952', 1)]);
+    expect(sumBar().style.display).not.toBe('none');
+    expect(sumBar().textContent).toContain('Sum: 11.4 h');
+    expect(sumBar().textContent).toContain('Count: 3');
+    expect(sumBar().textContent).toMatch(/Avg: 3\.8 h/);
+    expect(tile('illy948', 1).classList.contains('lh-tile-sel')).toBe(true);
+    expect(tile('illy949', 1).classList.contains('lh-tile-sel')).toBe(true);
+    expect(tile('illy952', 1).classList.contains('lh-tile-sel')).toBe(true);
+  });
+
+  it('a selection spanning several lines shows a per-line breakdown', async () => {
+    lineHoursResult = () => Promise.resolve(seedThreeIlly());
+    await boot();
+    switchToLineHours();
+    drag([tile('illy948', 1), tile('illy948', 2)]); // one row, L1 + L2 — rectangle covers both lines
+    expect(sumBar().textContent).toContain('L1 3.3');
+    expect(sumBar().textContent).toContain('L2 42.1');
+  });
+
+  it('Cmd/Ctrl-click toggles a tile on and off', async () => {
+    lineHoursResult = () => Promise.resolve(seedThreeIlly());
+    await boot();
+    switchToLineHours();
+    const t = tile('illy948', 1);
+    t.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, ctrlKey: true }));
+    expect(t.classList.contains('lh-tile-sel')).toBe(true);
+    expect(sumBar().textContent).toContain('Sum: 3.3 h');
+    t.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, ctrlKey: true }));
+    expect(t.classList.contains('lh-tile-sel')).toBe(false);
+    expect(sumBar().style.display).toBe('none');
+  });
+
+  it('shift-click extends a rectangle from the anchor (last clicked tile)', async () => {
+    lineHoursResult = () => Promise.resolve(seedThreeIlly());
+    await boot();
+    switchToLineHours();
+    tile('illy948', 1).dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    tile('illy948', 1).dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+    tile('illy952', 1).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, shiftKey: true }));
+    expect(tile('illy948', 1).classList.contains('lh-tile-sel')).toBe(true);
+    expect(tile('illy949', 1).classList.contains('lh-tile-sel')).toBe(true);
+    expect(tile('illy952', 1).classList.contains('lh-tile-sel')).toBe(true);
+    expect(sumBar().textContent).toContain('Sum: 11.4 h');
+  });
+
+  it('a selection including a done tile shows the "done not counted" note and excludes its hours', async () => {
+    lineHoursResult = () =>
+      Promise.resolve({
+        items: [mkItem({ id: 'd1', name: 'EA 757', hours: { 1: 4, 2: 2 }, done: { 2: true } })],
+        people: ['Jared'],
+      });
+    await boot();
+    switchToLineHours();
+    drag([tile('d1', 1), tile('d1', 2)]);
+    expect(sumBar().textContent).toContain('Sum: 4.0 h');
+    expect(sumBar().textContent).toContain('Count: 1');
+    expect(sumBar().textContent).toContain('(1 done not counted)');
+  });
+
+  it('Esc clears the selection and hides the bar', async () => {
+    lineHoursResult = () => Promise.resolve(seedThreeIlly());
+    await boot();
+    switchToLineHours();
+    drag([tile('illy948', 1), tile('illy949', 1)]);
+    expect(sumBar().style.display).not.toBe('none');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(sumBar().style.display).toBe('none');
+    expect($$('.lh-tile-sel').length).toBe(0);
+  });
+
+  it('a mousedown outside the tiles and the Sum bar clears the selection', async () => {
+    lineHoursResult = () => Promise.resolve(seedThreeIlly());
+    await boot();
+    switchToLineHours();
+    drag([tile('illy948', 1), tile('illy949', 1)]);
+    expect(sumBar().style.display).not.toBe('none');
+    $('#lhWeekLabel')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    expect(sumBar().style.display).toBe('none');
+  });
+
+  it('clicking the Done button still triggers the same db call as before and does not start a selection', async () => {
+    lineHoursResult = () => Promise.resolve(seedThreeIlly());
+    await boot();
+    switchToLineHours();
+    const doneBox = $('tr.lhrow[data-id="illy948"] [data-lh-done="1"]')!;
+    check(doneBox, true);
+    expect(dbCalls.upsertLineHoursItem).toHaveBeenCalledTimes(1);
+    const [saved] = dbCalls.upsertLineHoursItem.mock.calls[0];
+    expect(saved.done[1]).toBe(true);
+    expect(sumBar().style.display).toBe('none');
+    expect($(`tr.lhrow[data-id="illy948"] td.lhw-h[data-lh-line="1"]`)!.classList.contains('lh-tile-sel')).toBe(false);
+  });
+
+  it('typing in an input still works and does not start a selection', async () => {
+    lineHoursResult = () => Promise.resolve(seedThreeIlly());
+    await boot();
+    switchToLineHours();
+    const hrsInput = $('tr.lhrow[data-id="illy948"] [data-lh-hrs="1"]')! as HTMLInputElement;
+    setVal(hrsInput, '7');
+    expect(dbCalls.upsertLineHoursItem).toHaveBeenCalledTimes(1);
+    const [saved] = dbCalls.upsertLineHoursItem.mock.calls[0];
+    expect(saved.hours[1]).toBe(7);
+    expect(sumBar().style.display).toBe('none');
+  });
+
+  it('the selection survives a re-render', async () => {
+    lineHoursResult = () => Promise.resolve(seedThreeIlly());
+    await boot();
+    switchToLineHours();
+    drag([tile('illy948', 1), tile('illy949', 1)]);
+    expect(sumBar().textContent).toContain('Sum: 8.4 h');
+    // Any inline edit re-renders the whole table (renderLineHoursItems rebuilds innerHTML).
+    setVal($('tr.lhrow[data-id="illy952"] [data-lh-field="note"]')!, 'note edit triggers a re-render');
+    expect(tile('illy948', 1).classList.contains('lh-tile-sel')).toBe(true);
+    expect(tile('illy949', 1).classList.contains('lh-tile-sel')).toBe(true);
+    expect(sumBar().textContent).toContain('Sum: 8.4 h');
+  });
+
+  it('a selected tile dropped by a re-render (e.g. deleted) is pruned without warning, hiding the bar once nothing remains', async () => {
+    lineHoursResult = () => Promise.resolve(seedThreeIlly());
+    await boot();
+    switchToLineHours();
+    drag([tile('illy948', 1)]);
+    expect(sumBar().style.display).not.toBe('none');
+    const spy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const warnSpy = vi.spyOn(console, 'warn');
+    click($('tr.lhrow[data-id="illy948"] [data-lh-delete]')!);
+    expect(sumBar().style.display).toBe('none');
+    expect(warnSpy).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
+  it('across the whole selection flow, no db write function is called', async () => {
+    lineHoursResult = () => Promise.resolve(seedThreeIlly());
+    await boot();
+    switchToLineHours();
+    drag([tile('illy948', 1), tile('illy949', 1), tile('illy952', 1)]);
+    tile('illy948', 1).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, ctrlKey: true }));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    for (const fn of Object.values(dbCalls)) expect(fn).not.toHaveBeenCalled();
+  });
+});

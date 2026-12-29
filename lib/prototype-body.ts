@@ -193,6 +193,7 @@ export const PROTOTYPE_BODY_HTML = `
         </div>
       </details>
     </div>
+    <div id="lhSumBar" class="lh-sumbar" style="display:none"></div>
   </div>
 
   <!-- 3PL INBOUND -->
